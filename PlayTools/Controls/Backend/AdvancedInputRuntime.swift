@@ -83,10 +83,10 @@ final class AdvancedInputRuntime {
         }
     }
     func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool) -> Bool {
-        guard settings.keymapping, InputRuntimeState.acceptsInput, mode != .textInput else { return false }
+        guard settings.keymapping, InputRuntimeState.acceptsInput, !(mode == .textInput) else { return false }
         if mode == .editor && EditorController.shared.view?.isEditingText == true { return false }
         let name = KeyCodeNames.virtualCodes[keycode] ?? "Btn"
-        if mode != .editor {
+        if !(mode == .editor) {
             if keymap.handleShortcut(key: name, pressed: pressed) { return true }
             let map = keymap.activeKeymap
             let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
