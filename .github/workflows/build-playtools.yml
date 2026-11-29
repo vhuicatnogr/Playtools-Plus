@@ -1,0 +1,87 @@
+name: Build PlayTools
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-playtools-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unsigned Release framework
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      # SwiftLint has a dedicated workflow; bypass the existing build-phase hook.
+      FASTLANE: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify project structure and model behavior
+        run: |
+          python3 scripts/verify_project.py
+          python3 -m unittest discover -s scripts/tests -v
+          python3 scripts/test_input_models.py
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-playtools.yml"); puts "Workflow YAML parsed"'
+          plutil -lint PlayTools.xcodeproj/project.pbxproj
+
+      - name: Resolve Swift package dependencies
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project PlayTools.xcodeproj -scheme PlayTools \
+            -clonedSourcePackagesDirPath "$PWD/build/SourcePackages"
+
+      - name: Build native macOS bridge
+        run: |
+          set -euo pipefail
+          # AppKit must be built with the macOS SDK before the iOS framework.
+          xcodebuild build -project PlayTools.xcodeproj -target AKInterface \
+            -configuration Release -sdk macosx \
+            -clonedSourcePackagesDirPath "$PWD/build/SourcePackages" \
+            CONFIGURATION_BUILD_DIR="$PWD/build/Products/Release" \
+            OBJROOT="$PWD/build/Intermediates" \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Build unsigned iOS framework
+        run: |
+          set -euo pipefail
+          # Do not override the SDK on the shared mixed-platform scheme.
+          xcodebuild build -project PlayTools.xcodeproj -target PlayTools \
+            -configuration Release -sdk iphoneos \
+            -clonedSourcePackagesDirPath "$PWD/build/SourcePackages" \
+            CONFIGURATION_BUILD_DIR="$PWD/build/Products/Release" \
+            OBJROOT="$PWD/build/Intermediates" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Verify and package framework
+        run: |
+          set -euo pipefail
+          framework="$PWD/build/Products/Release/PlayTools.framework"
+          bridge="$PWD/build/Products/Release/AKInterface.bundle"
+          test -f "$framework/PlayTools"
+          test -f "$bridge/Contents/MacOS/AKInterface"
+          mkdir -p "$framework/PlugIns"
+          ditto "$bridge" "$framework/PlugIns/AKInterface.bundle"
+          test -f "$framework/PlugIns/AKInterface.bundle/Contents/MacOS/AKInterface"
+          file "$framework/PlayTools" "$framework/PlugIns/AKInterface.bundle/Contents/MacOS/AKInterface"
+          ditto -c -k --sequesterRsrc --keepParent "$framework" "$PWD/build/PlayTools.framework.zip"
+          unzip -l "$PWD/build/PlayTools.framework.zip"
+
+      - name: Upload PlayTools framework
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlayTools-framework-unsigned-${{ github.run_number }}
+          path: build/PlayTools.framework.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

@@ -1,0 +1,201 @@
+import Foundation
+import CoreGraphics
+
+// Version 3 stores every position, diameter and gesture radius as a unit ratio.
+enum TriggerMode: String, Codable, CaseIterable { case tap, hold, toggle, macro }
+enum ResponseCurve: String, Codable, CaseIterable { case linear, exponential }
+enum GestureKind: String, Codable, CaseIterable { case swipe, pinch, tapChain }
+enum GestureEasing: String, Codable, CaseIterable { case linear, easeInOut, easeOut }
+
+struct InputOptions: Codable {
+    var triggerMode: TriggerMode = .hold
+    var sensitivityX: CGFloat = 1
+    var sensitivityY: CGFloat = 1
+    var acceleration: CGFloat = 0
+    var deadzone: CGFloat = 0.12
+    var responseCurve: ResponseCurve = .linear
+    var responseExponent: CGFloat = 2
+    var walkRadius: CGFloat = 0.65
+    var sprintThreshold: CGFloat = 0.9
+    var sprintKey: String = "Lshft"
+    var recenterMargin: CGFloat = 0.06
+    var layerSwitcher = false
+    var layerTargetID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case triggerMode, sensitivityX, sensitivityY, acceleration, deadzone
+        case responseCurve, responseExponent, walkRadius, sprintThreshold, sprintKey, recenterMargin
+        case layerSwitcher, layerTargetID
+    }
+}
+
+extension InputOptions {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        triggerMode = try values.decodeIfPresent(TriggerMode.self, forKey: .triggerMode) ?? .hold
+        sensitivityX = try values.decodeIfPresent(CGFloat.self, forKey: .sensitivityX) ?? 1
+        sensitivityY = try values.decodeIfPresent(CGFloat.self, forKey: .sensitivityY) ?? 1
+        acceleration = try values.decodeIfPresent(CGFloat.self, forKey: .acceleration) ?? 0
+        deadzone = try values.decodeIfPresent(CGFloat.self, forKey: .deadzone) ?? 0.12
+        responseCurve = try values.decodeIfPresent(ResponseCurve.self, forKey: .responseCurve) ?? .linear
+        responseExponent = try values.decodeIfPresent(CGFloat.self, forKey: .responseExponent) ?? 2
+        walkRadius = try values.decodeIfPresent(CGFloat.self, forKey: .walkRadius) ?? 0.65
+        sprintThreshold = try values.decodeIfPresent(CGFloat.self, forKey: .sprintThreshold) ?? 0.9
+        sprintKey = try values.decodeIfPresent(String.self, forKey: .sprintKey) ?? "Lshft"
+        recenterMargin = try values.decodeIfPresent(CGFloat.self, forKey: .recenterMargin) ?? 0.06
+        layerSwitcher = try values.decodeIfPresent(Bool.self, forKey: .layerSwitcher) ?? false
+        layerTargetID = try values.decodeIfPresent(String.self, forKey: .layerTargetID)
+        guard [sensitivityX, sensitivityY, acceleration, deadzone, responseExponent,
+               walkRadius, sprintThreshold, recenterMargin].allSatisfy({ $0.isFinite }),
+              (0.01...20).contains(sensitivityX), (0.01...20).contains(sensitivityY),
+              (0...4).contains(acceleration), (0...0.95).contains(deadzone),
+              (1...6).contains(responseExponent), (0...1).contains(walkRadius),
+              (0.01...1).contains(sprintThreshold), (0.01...0.25).contains(recenterMargin) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Input options are outside supported limits"))
+        }
+    }
+}
+
+struct NormalizedPoint: Codable, Equatable {
+    var x: CGFloat
+    var y: CGFloat
+    var cgPoint: CGPoint { CGPoint(x: x.absoluteX, y: y.absoluteY) }
+
+    init(x: CGFloat, y: CGFloat) {
+        self.x = x
+        self.y = y
+    }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        x = try values.decode(CGFloat.self, forKey: .x)
+        y = try values.decode(CGFloat.self, forKey: .y)
+        guard x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Coordinates must be finite ratios between zero and one"))
+        }
+    }
+}
+
+struct TapStep: Codable {
+    var point: NormalizedPoint
+    var delayMS: Int = 100
+}
+
+struct GestureMapping: BaseElement, Identifiable {
+    var id: String = UUID().uuidString
+    var keyCode: Int = 10
+    var keyName: String = "G"
+    var transform: KeyModelTransform
+    var kind: GestureKind
+    var endPoint = NormalizedPoint(x: 0.7, y: 0.5)
+    var controlPoint: NormalizedPoint?
+    var durationMS: Int = 300
+    var easing: GestureEasing = .easeInOut
+    var pinchStartRadius: CGFloat = 0.04
+    var pinchEndRadius: CGFloat = 0.14
+    var tapSteps: [TapStep] = []
+    var options: InputOptions?
+
+    init(kind: GestureKind, transform: KeyModelTransform) {
+        self.kind = kind
+        self.transform = transform
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, keyCode, keyName, transform, kind, endPoint, controlPoint
+        case durationMS, easing, pinchStartRadius, pinchEndRadius, tapSteps, options
+    }
+}
+
+extension GestureMapping {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(kind: try values.decode(GestureKind.self, forKey: .kind),
+                  transform: try values.decode(KeyModelTransform.self, forKey: .transform))
+        id = try values.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        keyCode = try values.decodeIfPresent(Int.self, forKey: .keyCode) ?? 10
+        keyName = try values.decodeIfPresent(String.self, forKey: .keyName) ?? "G"
+        endPoint = try values.decodeIfPresent(NormalizedPoint.self, forKey: .endPoint) ?? endPoint
+        controlPoint = try values.decodeIfPresent(NormalizedPoint.self, forKey: .controlPoint)
+        durationMS = try values.decodeIfPresent(Int.self, forKey: .durationMS) ?? 300
+        easing = try values.decodeIfPresent(GestureEasing.self, forKey: .easing) ?? .easeInOut
+        pinchStartRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchStartRadius) ?? 0.04
+        pinchEndRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchEndRadius) ?? 0.14
+        tapSteps = try values.decodeIfPresent([TapStep].self, forKey: .tapSteps) ?? []
+        options = try values.decodeIfPresent(InputOptions.self, forKey: .options)
+        guard (16...60000).contains(durationMS), tapSteps.count <= 128,
+              tapSteps.allSatisfy({ (0...60000).contains($0.delayMS) }),
+              pinchStartRadius.isFinite, pinchEndRadius.isFinite,
+              (0...0.5).contains(pinchStartRadius), (0...0.5).contains(pinchEndRadius) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Gesture duration, radii or tap count is invalid"))
+        }
+    }
+}
+
+struct InputLayer: Codable, Identifiable {
+    var id: String = UUID().uuidString
+    var name: String
+    var hotkey: Int?
+    var holdModifier = false
+    var buttonModels: [Button] = []
+    var draggableButtonModels: [Button] = []
+    var joystickModel: [Joystick] = []
+    var mouseAreaModel: [MouseArea] = []
+    var gestureModels: [GestureMapping] = []
+    init(name: String) { self.name = name }
+    enum CodingKeys: String, CodingKey {
+        case id, name, hotkey, holdModifier, buttonModels, draggableButtonModels
+        case joystickModel, mouseAreaModel, gestureModels
+    }
+}
+
+extension InputLayer {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: try values.decode(String.self, forKey: .name))
+        id = try values.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        hotkey = try values.decodeIfPresent(Int.self, forKey: .hotkey)
+        holdModifier = try values.decodeIfPresent(Bool.self, forKey: .holdModifier) ?? false
+        buttonModels = try values.decodeIfPresent([Button].self, forKey: .buttonModels) ?? []
+        draggableButtonModels = try values.decodeIfPresent([Button].self, forKey: .draggableButtonModels) ?? []
+        joystickModel = try values.decodeIfPresent([Joystick].self, forKey: .joystickModel) ?? []
+        mouseAreaModel = try values.decodeIfPresent([MouseArea].self, forKey: .mouseAreaModel) ?? []
+        gestureModels = try values.decodeIfPresent([GestureMapping].self, forKey: .gestureModels) ?? []
+    }
+}
+
+extension Notification.Name {
+    static let playtoolsKeymapChanged = Notification.Name("PlayTools.keymapChanged")
+}
+
+// A pure geometry value shared by runtime, editor and the macOS model tests.
+struct KeymapViewport {
+    let rect: CGRect
+    init(safeRect: CGRect, referenceAspectRatio: CGFloat? = nil, fitAspectRatio: Bool = false) {
+        guard fitAspectRatio, let aspect = referenceAspectRatio, aspect.isFinite, aspect > 0,
+              safeRect.width > 0, safeRect.height > 0 else {
+            rect = safeRect
+            return
+        }
+        if safeRect.width / safeRect.height > aspect {
+            let width = safeRect.height * aspect
+            rect = CGRect(x: safeRect.midX - width / 2, y: safeRect.minY,
+                          width: width, height: safeRect.height)
+        } else {
+            let height = safeRect.width / aspect
+            rect = CGRect(x: safeRect.minX, y: safeRect.midY - height / 2,
+                          width: safeRect.width, height: height)
+        }
+    }
+    func point(x: CGFloat, y: CGFloat) -> CGPoint {
+        CGPoint(x: rect.minX + min(1, max(0, x)) * rect.width,
+                y: rect.minY + min(1, max(0, y)) * rect.height)
+    }
+    func normalized(_ point: CGPoint) -> NormalizedPoint {
+        NormalizedPoint(x: min(1, max(0, (point.x - rect.minX) / max(1, rect.width))),
+                        y: min(1, max(0, (point.y - rect.minY) / max(1, rect.height))))
+    }
+    func length(_ ratio: CGFloat) -> CGFloat { ratio * max(rect.width, rect.height) }
+}

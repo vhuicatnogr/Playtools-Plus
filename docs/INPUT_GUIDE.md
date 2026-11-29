@@ -1,0 +1,41 @@
+# Advanced input and keymapping
+
+Open the in-game keymapping editor with Command-K. Changes are saved to the current profile and selected layer. The overlay is transparent so controls can be aligned against the game, or a loaded reference screenshot can be used to edit without entering a live match. Screenshot editing uses the in-game framework overlay with a static backdrop; this repository does not add a standalone desktop editor.
+
+## Coordinates and existing profiles
+
+Version 3 stores X/Y positions and control diameters as ratios from 0 to 1. A diameter is a fraction of the longest axis of the usable content rectangle. Gesture endpoints, arc control points and pinch radii also use ratios. The usable rectangle excludes the window's safe-area insets. The optional aspect-fit setting centers a rectangle with the profile's reference aspect ratio inside that safe area.
+
+Version-2 X/Y values were already ratios; only their percentage-based sizes need conversion. They are decoded automatically. On the first save, the original plist is retained beside the profile with a .v2-backup suffix. Each encoded transform carries normalized: true to distinguish ratio sizes from legacy percentages. JSON exports declare version 3.0.0. Older PlayCover editors that only understand version 2 must not be used to rewrite these files.
+
+## Profiles and layers
+
+Profiles are separate per-game layouts. A profile contains a Default layer plus named context layers, each with its own controls and gestures. Select or duplicate profiles in the editor and use JSON import/export to exchange them. Imports are validated before being saved and never overwrite an existing profile with the same name.
+
+Select a layer in the editor header. A layer hotkey can either toggle that layer or act as a hold modifier. Releasing a hold modifier restores the previously selected layer; nested hold modifiers unwind in order. Switching a profile, layer or window geometry cancels the previous simulated touches before rebuilding actions.
+
+## Buttons, joystick and camera
+
+Use the palette to add buttons, WASD joysticks, mouse-look areas, swipes, pinch gestures and tap chains. Select a control to edit its normalized position, size and supported options in the floating inspector. Drag controls on the canvas, resize with the handles, enable the alignment grid and snapping, or use the arrow keys for fine adjustment. Text fields retain normal keyboard entry while focused.
+
+Button trigger modes include Hold, Tap and Toggle. Compound sequences use a gesture mapping. Joystick options include deadzone, linear or exponential response, walk radius, sprint threshold and sprint key. Keyboard diagonals are normalized to avoid a faster diagonal; the default sprint modifier is left Shift. Mouse-look options provide separate X/Y sensitivity, acceleration and an edge margin for lifting and re-centering the virtual drag before reaching the content boundary.
+
+A Layer Switcher palette item creates a positioned control, bound to F6 by default, with a named target layer and Toggle/Hold behavior. Its key remains global across layers so a held switch can always return on release. The header also provides a separate +Layer action.
+
+Mouse-look defaults to no deadzone so small relative movements are preserved; joystick defaults retain a radial deadzone.
+
+The default cursor toggle is the backtick key. It switches between relative camera input and normal pointer clicking/scrolling. The default gameplay HUD shortcut is F10, cycling full hints, minimal badges and hidden. Both key assignments can be changed in the profile settings.
+
+## Gestures and testing
+
+Swipe mappings define a start coordinate, endpoint, optional quadratic arc control point, duration and easing. Pinch mappings move two touches in opposite directions around the target coordinate. Tap chains store individual coordinates and millisecond delays, with at most 128 steps per chain. Timed work is cancelled when its action is invalidated, so a delayed step cannot restart a touch after focus loss or a layer change.
+
+Use the editor's test/preview controls to inspect touch trajectories and vectors. Editor preview is visual and must not send touches to a live game. Gameplay touch feedback and profile hints are displayed by a separate pass-through HUD. Window focus loss, minimization, backgrounding, editor transitions and disabling keymapping release active touches.
+
+## Building and verification
+
+See BUILDING.md in this directory for the macOS GitHub Actions build and artifact instructions. Windows checks validate source syntax and project structure; they cannot replace an Apple SDK build or an interactive macOS game test. Confirm the generated framework in CI and test focus changes, cursor switching, layer holds and gestures in a game before using the new layout in a live match.
+
+## macOS integration checks
+
+After the CI build succeeds, test window resizing with and without aspect fit; held layer switches and returns; W+S then release S while continuing to hold W; pointer clicks and menu scrolling with no mouse-look mapping; gesture cancellation during focus loss/minimization; and editor test mode after changing a binding. Confirm all simulated touches end when keymapping is disabled. These integration checks require the game and Apple runtime and have not been executed by the Windows source checks.

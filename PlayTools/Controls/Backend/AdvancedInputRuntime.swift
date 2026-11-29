@@ -1,0 +1,346 @@
+import Foundation
+import UIKit
+import QuartzCore
+
+extension Notification.Name {
+    static let inputVisualized = Notification.Name("PlayTools.inputVisualized")
+    static let playtoolsHUDChanged = Notification.Name("PlayTools.hudChanged")
+}
+
+final class AdvancedInputRuntime {
+    static let shared = AdvancedInputRuntime()
+    private(set) var testing = false
+    private(set) var hudMode = 0
+    private var initialized = false
+    private var pressedShortcuts = Set<String>()
+    private var previews: [GestureAction] = []
+    private var hud: GameplayInputHUD?
+    private weak var gameWindow: UIWindow?
+    private weak var nativeGameWindow: NSObject?
+    private var resumeCameraOnFocus = false
+
+    func initialize() {
+        guard !initialized, settings.keymapping else { return }
+        initialized = true
+        let center = NotificationCenter.default
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification,
+                     UIScene.willDeactivateNotification,
+                     Notification.Name("NSApplicationDidResignActiveNotification"),
+                     Notification.Name("NSWindowDidResignKeyNotification"),
+                     Notification.Name("NSWindowDidMiniaturizeNotification")] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                self?.changeFocus(false, notification: notification)
+            }
+        }
+        for name in [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification,
+                     Notification.Name("NSApplicationDidBecomeActiveNotification"),
+                     Notification.Name("NSWindowDidBecomeKeyNotification")] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                self?.changeFocus(true, notification: notification)
+            }
+        }
+        center.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            self?.refreshHUD()
+            self?.changeFocus(true, notification: note)
+        }
+        center.addObserver(forName: .playtoolsKeymapChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshHUD()
+        }
+        center.addObserver(forName: .inputVisualized, object: nil, queue: .main) { [weak self] notification in
+            self?.hud?.record(notification)
+        }
+        refreshHUD()
+    }
+    private func changeFocus(_ focused: Bool, notification: Notification) {
+        if notification.name.rawValue.hasPrefix("NSWindow") {
+            guard let native = nativeGameWindow,
+                  let changed = notification.object as? NSObject, native === changed else { return }
+        }
+        if focused {
+            let ownsFocus: Bool
+            if EditorController.shared.editorMode {
+                ownsFocus = EditorController.shared.editorWindow?.isKeyWindow == true &&
+                    UIApplication.shared.applicationState == .active
+            } else if let native = nativeGameWindow {
+                // NSWindow's public isKeyWindow getter is KVC-compliant.
+                ownsFocus = (native.value(forKey: "keyWindow") as? Bool) == true
+            } else {
+                ownsFocus = gameWindow?.isKeyWindow == true && UIApplication.shared.applicationState == .active
+            }
+            guard ownsFocus else { return }
+            InputRuntimeState.setFocused(true)
+            if resumeCameraOnFocus, !EditorController.shared.editorMode,
+               settings.keymapping, mode == .arbitraryClick { mode.set(.cameraRotate) }
+            resumeCameraOnFocus = false
+            refreshHUD()
+        } else {
+            InputRuntimeState.setFocused(false)
+            pressedShortcuts.removeAll()
+            keymap.resetHeldLayers()
+            ActionDispatcher.invalidateActions()
+            resumeCameraOnFocus = resumeCameraOnFocus || mode.cursorHidden()
+            if mode.cursorHidden(), !EditorController.shared.editorMode { mode.set(.arbitraryClick) }
+        }
+    }
+    func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool) -> Bool {
+        guard settings.keymapping, InputRuntimeState.acceptsInput, mode != .textInput else { return false }
+        if mode == .editor && EditorController.shared.view?.isEditingText == true { return false }
+        let name = KeyCodeNames.virtualCodes[keycode] ?? "Btn"
+        if mode != .editor {
+            if keymap.handleShortcut(key: name, pressed: pressed) { return true }
+            let map = keymap.activeKeymap
+            let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
+            let hudKey = map.hudToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
+            if name == cursorKey || name == hudKey {
+                if pressed {
+                    if !isRepeat && pressedShortcuts.insert(name).inserted {
+                        if name == cursorKey { mode.set(mode.cursorHidden() ? .arbitraryClick : .cameraRotate) }
+                        else { cycleHUD() }
+                    }
+                } else { pressedShortcuts.remove(name) }
+                return true
+            }
+        }
+        if mode == .editor && testing {
+            if isRepeat { return true }
+            return ActionDispatcher.dispatch(key: name, pressed: pressed)
+        }
+        return false
+    }
+    func setTesting(_ enabled: Bool) {
+        testing = enabled
+        ActionDispatcher.invalidateActions()
+        ActionDispatcher.build()
+        PlayInput.touchQueue.async {
+            self.previews.forEach { $0.invalidate() }
+            self.previews.removeAll()
+            Toucher.simulationOnly = enabled
+        }
+        refreshHUD()
+    }
+    func previewGesture(_ gesture: GestureMapping) {
+        PlayInput.touchQueue.async {
+            self.previews.forEach { $0.invalidate() }
+            let action = GestureAction(data: gesture, register: false, preview: true)
+            self.previews = [action]
+            action.update(pressed: true)
+        }
+    }
+    func cycleHUD() {
+        hudMode = (hudMode + 1) % 3
+        refreshHUD()
+        NotificationCenter.default.post(name: .playtoolsHUDChanged, object: nil, userInfo: ["mode": hudMode])
+    }
+    func refreshHUD() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.refreshHUD() }
+            return
+        }
+        guard let window = screen.keyWindow else { return }
+        if !EditorController.shared.editorMode {
+            gameWindow = window
+            nativeGameWindow = window.nsWindow
+        }
+        if hud?.superview !== window {
+            hud?.removeFromSuperview()
+            let view = GameplayInputHUD(frame: window.bounds)
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            window.addSubview(view)
+            hud = view
+        }
+        hud?.hintMode = hudMode
+        hud?.isHidden = hudMode == 2 || EditorController.shared.editorMode
+        hud?.setNeedsDisplay()
+    }
+}
+
+final class GestureAction: Action {
+    private let data: GestureMapping
+    private let preview: Bool
+    private var timer: DispatchSourceTimer?
+    private var ids: [Int?] = [nil, nil]
+    private var positions = [CGPoint.zero, CGPoint.zero]
+    private var started: CFTimeInterval = 0
+    private var generation: UInt64 = 0
+    private var pressed = false
+    private var sequenceIndex = 0
+    private var nextTapTime: CFTimeInterval = 0
+    private var tapEndTime: CFTimeInterval?
+    init(data: GestureMapping, register: Bool = true, preview: Bool = false) {
+        self.data = data
+        self.preview = preview
+        if register {
+            let key = data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
+                (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName)
+            ActionDispatcher.register(key: key, handler: update)
+        }
+    }
+    deinit { timer?.setEventHandler {}; timer?.cancel() }
+    func update(pressed: Bool) {
+        guard self.pressed != pressed else { return }
+        self.pressed = pressed
+        if pressed {
+            if timer != nil {
+                if data.options?.triggerMode == .toggle { invalidate(); return }
+                return
+            }
+            start()
+        } else if data.options?.triggerMode == .hold { invalidate() }
+    }
+    private func start() {
+        generation = InputRuntimeState.generation
+        started = CACurrentMediaTime()
+        sequenceIndex = 0
+        nextTapTime = 0
+        tapEndTime = nil
+        if data.kind != .tapChain {
+            let origin = CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY)
+            positions[0] = origin
+            if data.kind == .pinch {
+                let radius = data.pinchStartRadius.absoluteSize
+                positions[0].x -= radius
+                positions[1] = CGPoint(x: origin.x + radius, y: origin.y)
+                emit(index: 1, phase: .began)
+            }
+            emit(index: 0, phase: .began)
+        }
+        let source = DispatchSource.makeTimerSource(queue: PlayInput.touchQueue)
+        source.schedule(deadline: .now() + .milliseconds(8), repeating: .milliseconds(8),
+                        leeway: .milliseconds(1))
+        source.setEventHandler { [weak self] in self?.tick() }
+        timer = source
+        source.resume()
+    }
+    private func tick() {
+        guard generation == InputRuntimeState.generation, InputRuntimeState.acceptsInput else {
+            invalidate()
+            return
+        }
+        let elapsed = CACurrentMediaTime() - started
+        if data.kind == .tapChain { tickTapChain(elapsed); return }
+        let raw = min(1, elapsed / max(0.016, Double(data.durationMS) / 1000))
+        let progress: CGFloat
+        switch data.easing {
+        case .linear: progress = CGFloat(raw)
+        case .easeInOut: progress = CGFloat(raw * raw * (3 - 2 * raw))
+        case .easeOut: progress = CGFloat(1 - pow(1 - raw, 3))
+        }
+        let origin = CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY)
+        if data.kind == .swipe {
+            let end = data.endPoint.cgPoint
+            let control = data.controlPoint?.cgPoint ?? CGPoint(x: (origin.x + end.x) / 2,
+                                                                y: (origin.y + end.y) / 2)
+            let remaining = 1 - progress
+            positions[0] = CGPoint(x: remaining * remaining * origin.x +
+                2 * remaining * progress * control.x + progress * progress * end.x,
+                y: remaining * remaining * origin.y + 2 * remaining * progress * control.y +
+                progress * progress * end.y)
+        } else {
+            let radius = (data.pinchStartRadius +
+                (data.pinchEndRadius - data.pinchStartRadius) * progress).absoluteSize
+            positions[0] = CGPoint(x: origin.x - radius, y: origin.y)
+            positions[1] = CGPoint(x: origin.x + radius, y: origin.y)
+            emit(index: 1, phase: .moved)
+        }
+        emit(index: 0, phase: .moved)
+        if raw >= 1 { finish() }
+    }
+    private func tickTapChain(_ elapsed: CFTimeInterval) {
+        let steps = data.tapSteps.isEmpty ? [TapStep(point:
+            NormalizedPoint(x: data.transform.xCoord, y: data.transform.yCoord), delayMS: 0)] : data.tapSteps
+        if let end = tapEndTime {
+            guard elapsed >= end else { return }
+            emit(index: 0, phase: .ended)
+            tapEndTime = nil
+            sequenceIndex += 1
+            if sequenceIndex >= steps.count { finish(); return }
+            nextTapTime = elapsed + Double(max(0, steps[sequenceIndex].delayMS)) / 1000
+        }
+        if sequenceIndex == 0 && nextTapTime == 0 {
+            nextTapTime = Double(max(0, steps[0].delayMS)) / 1000
+        }
+        guard elapsed >= nextTapTime else { return }
+        positions[0] = steps[sequenceIndex].point.cgPoint
+        emit(index: 0, phase: .began)
+        tapEndTime = elapsed + 0.04
+    }
+    private func emit(index: Int, phase: UITouch.Phase) {
+        let rect = screen.contentRect.insetBy(dx: 1, dy: 1)
+        let point = CGPoint(x: min(rect.maxX, max(rect.minX, positions[index].x)),
+                            y: min(rect.maxY, max(rect.minY, positions[index].y)))
+        let previous = Toucher.simulationOnly
+        if preview { Toucher.simulationOnly = true }
+        Toucher.touchcam(point: point, phase: phase, tid: &ids[index],
+                         actionName: "Gesture", keyName: data.keyName)
+        Toucher.simulationOnly = previous
+    }
+    private func finish() {
+        for index in ids.indices where ids[index] != nil { emit(index: index, phase: .ended) }
+        timer?.setEventHandler {}
+        timer?.cancel()
+        timer = nil
+    }
+    func invalidate() {
+        for index in ids.indices where ids[index] != nil { emit(index: index, phase: .cancelled) }
+        timer?.setEventHandler {}
+        timer?.cancel()
+        timer = nil
+        pressed = false
+    }
+}
+
+private final class GameplayInputHUD: UIView {
+    var hintMode = 0
+    private var active: [Int: CGPoint] = [:]
+    private var trail: [(CGPoint, CFTimeInterval)] = []
+    func record(_ notification: Notification) {
+        guard let point = notification.userInfo?["point"] as? CGPoint,
+              let id = notification.userInfo?["id"] as? Int,
+              let phase = notification.userInfo?["phase"] as? Int else { return }
+        if phase == UITouch.Phase.ended.rawValue || phase == UITouch.Phase.cancelled.rawValue {
+            active.removeValue(forKey: id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.setNeedsDisplay() }
+        } else { active[id] = point }
+        trail.append((point, CACurrentMediaTime()))
+        if trail.count > 120 { trail.removeFirst(trail.count - 120) }
+        setNeedsDisplay()
+    }
+    override func draw(_ rect: CGRect) {
+        guard hintMode != 2, let context = UIGraphicsGetCurrentContext() else { return }
+        let map = keymap.activeKeymap
+        let alpha: CGFloat = hintMode == 1 ? 0.2 : 0.65
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedSystemFont(ofSize: hintMode == 1 ? 10 : 12, weight: .medium),
+            .foregroundColor: UIColor.white.withAlphaComponent(alpha)
+        ]
+        func badge(_ label: String, _ transform: KeyModelTransform) {
+            let point = CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY)
+            let size = (label as NSString).size(withAttributes: attributes)
+            let badgeRect = CGRect(x: point.x - size.width / 2 - 5, y: point.y - 10,
+                                   width: size.width + 10, height: 20)
+            context.setFillColor(UIColor.black.withAlphaComponent(alpha * 0.45).cgColor)
+            context.fillEllipse(in: badgeRect)
+            (label as NSString).draw(at: CGPoint(x: badgeRect.minX + 5, y: badgeRect.minY + 2),
+                                    withAttributes: attributes)
+        }
+        for button in map.buttonModels { badge(button.keyName, button.transform) }
+        for button in map.draggableButtonModels { badge(button.keyName, button.transform) }
+        for joystick in map.joystickModel { badge(joystick.keyName == "Keyboard" ? "WASD" : joystick.keyName,
+                                                joystick.transform) }
+        for mouse in map.mouseAreaModel where hintMode == 0 { badge("Aim", mouse.transform) }
+        for gesture in map.gestureModels { badge(gesture.keyName, gesture.transform) }
+        guard hintMode == 0 else { return }
+        context.setStrokeColor(UIColor.systemTeal.withAlphaComponent(0.8).cgColor)
+        context.setLineWidth(2)
+        for point in active.values {
+            context.strokeEllipse(in: CGRect(x: point.x - 8, y: point.y - 8, width: 16, height: 16))
+        }
+        let now = CACurrentMediaTime()
+        for (point, time) in trail where now - time < 0.5 {
+            context.setFillColor(UIColor.systemTeal.withAlphaComponent(CGFloat(0.5 - (now - time))).cgColor)
+            context.fillEllipse(in: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
+        }
+    }
+}

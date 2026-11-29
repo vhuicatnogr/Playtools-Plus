@@ -1,0 +1,351 @@
+// swiftlint:disable file_length
+import Foundation
+import UIKit
+import CoreGraphics
+import QuartzCore
+
+protocol Action { func invalidate() }
+
+/// Pure radial response keeps diagonals and thumbstick magnitudes inside the unit circle.
+enum InputResponse {
+    static func vector(x: CGFloat, y: CGFloat, options: InputOptions) -> CGVector {
+        let length = hypot(x, y)
+        let deadzone = min(0.95, max(0, options.deadzone))
+        guard length > deadzone, length.isFinite else { return .zero }
+        let magnitude = min(1, (min(1, length) - deadzone) / (1 - deadzone))
+        let response = options.responseCurve == .exponential ?
+            CGFloat(pow(Double(magnitude), Double(max(1, options.responseExponent)))) : magnitude
+        return CGVector(dx: x / length * response, dy: y / length * response)
+    }
+    static func mouseVector(x: CGFloat, y: CGFloat, options: InputOptions) -> CGVector {
+        let speed = hypot(x, y)
+        guard speed > 0, speed.isFinite else { return .zero }
+        let deadzone = min(0.95, max(0, options.deadzone))
+        let magnitude = max(0, (speed / 20 - deadzone) / (1 - deadzone))
+        let base = min(1, magnitude)
+        let curved = options.responseCurve == .exponential ?
+            CGFloat(pow(Double(base), Double(max(1, options.responseExponent)))) : base
+        let gain = 1 + options.acceleration * min(8, speed / 20)
+        let response = (curved + max(0, magnitude - 1)) * 20 * gain
+        return CGVector(dx: x / speed * response * options.sensitivityX,
+                        dy: y / speed * response * options.sensitivityY)
+    }
+    static func bounded(_ point: CGPoint) -> CGPoint {
+        let rect = screen.contentRect.insetBy(dx: 1, dy: 1)
+        return CGPoint(x: min(rect.maxX, max(rect.minX, point.x)),
+                       y: min(rect.maxY, max(rect.minY, point.y)))
+    }
+}
+
+class ButtonAction: Action {
+    let transform: KeyModelTransform
+    let options: InputOptions
+    let keyName: String
+    var id: Int?
+    var pressed = false
+    private var tapSerial: UInt64 = 0
+    var point: CGPoint { CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY) }
+
+    init(data: Button) {
+        transform = data.transform
+        options = data.options ?? InputOptions()
+        keyName = data.keyName
+        let key = data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
+            (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName)
+        if !options.layerSwitcher { ActionDispatcher.register(key: key, handler: update) }
+    }
+    func update(pressed: Bool) {
+        guard self.pressed != pressed else { return }
+        self.pressed = pressed
+        switch options.triggerMode {
+        case .hold:
+            emit(pressed ? .began : .ended)
+        case .toggle:
+            if pressed { emit(id == nil ? .began : .ended) }
+        case .tap, .macro:
+            guard pressed, id == nil else { return }
+            emit(.began)
+            tapSerial &+= 1
+            let serial = tapSerial
+            PlayInput.touchQueue.asyncAfter(deadline: .now() + .milliseconds(40)) { [weak self] in
+                guard let self = self, serial == self.tapSerial else { return }
+                self.emit(.ended)
+            }
+        }
+    }
+    func emit(_ phase: UITouch.Phase) {
+        Toucher.touchcam(point: point, phase: phase, tid: &id, actionName: "Button", keyName: keyName)
+    }
+    func invalidate() {
+        tapSerial &+= 1
+        emit(.cancelled)
+        pressed = false
+    }
+}
+
+final class DraggableButtonAction: ButtonAction {
+    private var releasePoint = CGPoint.zero
+    private var temporarilyHidden = false
+    override func update(pressed: Bool) {
+        guard self.pressed != pressed else { return }
+        self.pressed = pressed
+        if pressed {
+            releasePoint = point
+            Toucher.touchcam(point: point, phase: .began, tid: &id,
+                             actionName: "DraggableButton", keyName: keyName)
+            ActionDispatcher.register(key: KeyCodeNames.mouseMove, handler: onMouseMoved, priority: .DRAGGABLE)
+            if !mode.cursorHidden() {
+                temporarilyHidden = true
+                DispatchQueue.main.async { AKInterface.shared?.hideCursor() }
+            }
+        } else { invalidate() }
+    }
+    private func onMouseMoved(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        releasePoint = InputResponse.bounded(CGPoint(x: releasePoint.x + deltaX, y: releasePoint.y - deltaY))
+        Toucher.touchcam(point: releasePoint, phase: .moved, tid: &id,
+                         actionName: "DraggableButton", keyName: keyName)
+    }
+    override func invalidate() {
+        ActionDispatcher.unregister(key: KeyCodeNames.mouseMove)
+        Toucher.touchcam(point: releasePoint, phase: .cancelled, tid: &id,
+                         actionName: "DraggableButton", keyName: keyName)
+        pressed = false
+        if temporarilyHidden {
+            temporarilyHidden = false
+            DispatchQueue.main.async { if !mode.cursorHidden() { AKInterface.shared?.unhideCursor() } }
+        }
+    }
+}
+
+class ContinuousJoystickAction: Action {
+    let data: Joystick
+    let options: InputOptions
+    var id: Int?
+    private var position = CGPoint.zero
+    private var floatingGeneration: UInt64 = 0
+    private var targetPosition = CGPoint.zero
+    var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
+    var radius: CGFloat { data.transform.size.absoluteSize / 2 }
+    init(data: Joystick) {
+        self.data = data
+        options = data.options ?? InputOptions()
+        position = center
+        if data.keyName == KeyCodeNames.mouseMove {
+            ActionDispatcher.register(key: data.keyName, handler: mouseUpdate)
+        } else { ActionDispatcher.register(key: data.keyName, handler: thumbstickUpdate) }
+    }
+    func thumbstickUpdate(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        let value = InputResponse.vector(x: deltaX, y: deltaY, options: options)
+        let magnitude = hypot(value.dx, value.dy)
+        let scale: CGFloat = magnitude >= options.sprintThreshold ? 1 : options.walkRadius
+        update(CGPoint(x: center.x + value.dx * radius * scale, y: center.y - value.dy * radius * scale))
+    }
+    func mouseUpdate(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        position.x += deltaX
+        position.y -= deltaY
+        let distance = hypot(position.x - center.x, position.y - center.y)
+        if distance > radius && distance > 0 {
+            position = CGPoint(x: center.x + (position.x - center.x) * radius / distance,
+                               y: center.y + (position.y - center.y) * radius / distance)
+        }
+        let divisor = max(1, radius)
+        thumbstickUpdate((position.x - center.x) / divisor, (center.y - position.y) / divisor)
+    }
+    func update(_ point: CGPoint) {
+        if hypot(point.x - center.x, point.y - center.y) < 0.5 { stopTouch(); return }
+        let point = InputResponse.bounded(point)
+        targetPosition = point
+        if id == nil {
+            let floating = (data.mode ?? Joystick.defaultMode) == .FLOATING
+            Toucher.touchcam(point: floating ? center : point, phase: .began, tid: &id,
+                             actionName: "Joystick", keyName: data.keyName)
+            if floating {
+                floatingGeneration &+= 1
+                let serial = floatingGeneration
+                let generation = InputRuntimeState.generation
+                PlayInput.touchQueue.asyncAfter(deadline: .now() + .milliseconds(24)) { [weak self] in
+                    guard let self = self, serial == self.floatingGeneration,
+                          generation == InputRuntimeState.generation, self.id != nil else { return }
+                    self.move(self.targetPosition)
+                }
+            }
+        } else { move(point) }
+    }
+    private func move(_ point: CGPoint) {
+        Toucher.touchcam(point: point, phase: .moved, tid: &id, actionName: "Joystick", keyName: data.keyName)
+    }
+    private func stopTouch() {
+        floatingGeneration &+= 1
+        Toucher.touchcam(point: center, phase: .ended, tid: &id,
+                         actionName: "Joystick", keyName: data.keyName)
+    }
+    func invalidate() {
+        stopTouch()
+        position = center
+    }
+}
+final class JoystickAction: ContinuousJoystickAction {
+    private var keyPressed = [Bool](repeating: false, count: 4)
+    private var sprinting = false
+    override init(data: Joystick) {
+        super.init(data: data)
+        let codes = [data.upKeyCode, data.downKeyCode, data.leftKeyCode, data.rightKeyCode]
+        for (index, code) in codes.enumerated() {
+            guard let name = KeyCodeNames.keyCodes[code] else { continue }
+            ActionDispatcher.register(key: name) { [weak self] pressed in
+                guard let self = self else { return }
+                self.keyPressed[index] = pressed
+                self.refresh()
+            }
+        }
+        if !options.sprintKey.isEmpty {
+            ActionDispatcher.register(key: options.sprintKey) { [weak self] pressed in
+                self?.sprinting = pressed
+                self?.refresh()
+            }
+        }
+    }
+    private func refresh() {
+        let x: CGFloat = (keyPressed[3] ? 1 : 0) - (keyPressed[2] ? 1 : 0)
+        let y: CGFloat = (keyPressed[1] ? 1 : 0) - (keyPressed[0] ? 1 : 0)
+        let value = InputResponse.vector(x: x, y: y, options: options)
+        let scale = sprinting ? CGFloat(1) : options.walkRadius
+        super.update(CGPoint(x: center.x + value.dx * radius * scale,
+                             y: center.y + value.dy * radius * scale))
+    }
+    override func invalidate() {
+        keyPressed = [Bool](repeating: false, count: 4)
+        sprinting = false
+        super.invalidate()
+    }
+}
+
+final class CameraAction: Action {
+    private let data: MouseArea
+    private let options: InputOptions
+    private let swipeMove: SwipeAction
+    private let swipeScale1 = SwipeAction(actionName: "Zoom1", keyName: "ScrollWheel")
+    private let swipeScale2 = SwipeAction(actionName: "Zoom2", keyName: "ScrollWheel")
+    private var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
+    init(data: MouseArea) {
+        self.data = data
+        options = data.resolvedOptions
+        swipeMove = SwipeAction(actionName: "Camera", keyName: data.keyName)
+        swipeMove.recenterMargin = options.recenterMargin
+        ActionDispatcher.register(key: data.keyName, handler: moveUpdated, priority: .CAMERA)
+        ActionDispatcher.register(key: KeyCodeNames.scrollWheelScale, handler: scaleUpdated)
+
+    }
+    private func moveUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        let movement = InputResponse.mouseVector(x: deltaX, y: deltaY, options: options)
+        swipeMove.move(from: { self.center }, deltaX: movement.dx, deltaY: movement.dy)
+    }
+    private func scaleUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        let rect = screen.contentRect
+        swipeScale1.move(from: { CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.3) },
+                         deltaX: 0, deltaY: deltaY)
+        swipeScale2.move(from: { CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.7) },
+                         deltaX: 0, deltaY: -deltaY)
+        if swipeScale2.location.y - swipeScale1.location.y < rect.height * 0.05 {
+            swipeScale1.doLiftOff()
+            swipeScale2.doLiftOff()
+        }
+    }
+    func invalidate() {
+        swipeMove.invalidate()
+        swipeScale1.invalidate()
+        swipeScale2.invalidate()
+    }
+}
+
+final class SwipeAction: Action {
+    private(set) var location = CGPoint.zero
+    private var id: Int?
+    private let actionName: String
+    private let keyName: String
+    private var idleWork: DispatchWorkItem?
+    private var serial: UInt64 = 0
+    var recenterMargin: CGFloat = 0.06
+    init(actionName: String, keyName: String) {
+        self.actionName = actionName
+        self.keyName = keyName
+    }
+    deinit { idleWork?.cancel() }
+    func move(from origin: () -> CGPoint?, deltaX: CGFloat, deltaY: CGFloat) {
+        guard deltaX.isFinite, deltaY.isFinite, deltaX != 0 || deltaY != 0,
+              InputRuntimeState.acceptsInput else { return }
+        let bounds = screen.contentRect
+        let margin = min(bounds.width, bounds.height) * min(0.25, max(0.01, recenterMargin))
+        let movementRect = bounds.insetBy(dx: margin, dy: margin)
+        let predicted = CGPoint(x: location.x + deltaX, y: location.y - deltaY)
+        if id != nil && !movementRect.contains(predicted) { doLiftOff() }
+        if id == nil {
+            guard let origin = origin() else { return }
+            location = CGPoint(x: min(movementRect.maxX, max(movementRect.minX, origin.x)),
+                               y: min(movementRect.maxY, max(movementRect.minY, origin.y)))
+            Toucher.touchcam(point: location, phase: .began, tid: &id,
+                             actionName: actionName, keyName: keyName)
+        }
+        location = InputResponse.bounded(CGPoint(x: location.x + deltaX, y: location.y - deltaY))
+        Toucher.touchcam(point: location, phase: .moved, tid: &id, actionName: actionName, keyName: keyName)
+        serial &+= 1
+        let token = serial
+        let generation = InputRuntimeState.generation
+        idleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, token == self.serial,
+                  generation == InputRuntimeState.generation else { return }
+            self.doLiftOff()
+        }
+        idleWork = work
+        PlayInput.touchQueue.asyncAfter(deadline: .now() + .milliseconds(90), execute: work)
+    }
+    func doLiftOff() {
+        serial &+= 1
+        idleWork?.cancel()
+        idleWork = nil
+        Toucher.touchcam(point: location, phase: .ended, tid: &id, actionName: actionName, keyName: keyName)
+    }
+    func invalidate() {
+        serial &+= 1
+        idleWork?.cancel()
+        idleWork = nil
+        Toucher.touchcam(point: location, phase: .cancelled, tid: &id, actionName: actionName, keyName: keyName)
+    }
+}
+
+final class FakeMouseAction: Action {
+    private var id: Int?
+    private var position = CGPoint.zero
+    private let scroll = SwipeAction(actionName: "PointerScroll", keyName: "ScrollWheel")
+    init() {
+        ActionDispatcher.register(key: KeyCodeNames.fakeMouse, handler: buttonPressHandler)
+        ActionDispatcher.register(key: KeyCodeNames.fakeMouse, handler: buttonLiftHandler)
+        ActionDispatcher.register(key: KeyCodeNames.scrollWheelDrag, handler: scrollHandler)
+    }
+    private func scrollHandler(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        var origin: CGPoint?
+        DispatchQueue.main.sync { origin = TouchscreenMouseEventAdapter.cursorPos() }
+        scroll.move(from: { origin }, deltaX: deltaX * 4, deltaY: -deltaY * 4)
+    }
+    private func buttonPressHandler(_ x: CGFloat, _ y: CGFloat) {
+        position = CGPoint(x: x, y: y)
+        Toucher.touchcam(point: position, phase: .began, tid: &id,
+                         actionName: "Pointer", keyName: "LMB")
+        ActionDispatcher.register(key: KeyCodeNames.fakeMouse, handler: movementHandler, priority: .DRAGGABLE)
+    }
+    private func buttonLiftHandler(_ pressed: Bool) {
+        guard !pressed else { return }
+        Toucher.touchcam(point: position, phase: .ended, tid: &id, actionName: "Pointer", keyName: "LMB")
+        ActionDispatcher.unregister(key: KeyCodeNames.fakeMouse)
+    }
+    private func movementHandler(_ x: CGFloat, _ y: CGFloat) {
+        position = InputResponse.bounded(CGPoint(x: x, y: y))
+        Toucher.touchcam(point: position, phase: .moved, tid: &id, actionName: "Pointer", keyName: "LMB")
+    }
+    func invalidate() {
+        scroll.invalidate()
+        ActionDispatcher.unregister(key: KeyCodeNames.fakeMouse)
+        Toucher.touchcam(point: position, phase: .cancelled, tid: &id, actionName: "Pointer", keyName: "LMB")
+    }
+}
