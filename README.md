@@ -1,184 +1,194 @@
-# PlayTools
+# PlayTools 2.0
 
-PlayTools is an essential part of [PlayCover](https://github.com/PlayCover/PlayCover). PlayTools implements core functions of PlayCover, including display control, key mapping and bypassing.
+**An enhanced PlayTools framework for PlayCover.**
 
-## Display Control
+PlayTools 2.0 is a modified version of [PlayTools](https://github.com/PlayCover/PlayTools), designed to expand its input-mapping capabilities and improve the experience of running iOS games on macOS through [PlayCover](https://github.com/PlayCover/PlayCover).
 
-<!-- iOS APPs running on macOS usually have fixed display settings, which may not be suitable for the user's needs. PlayTools allows you to adjust the display settings of the game, so that you can enjoy the game in a more comfortable way. -->
+It introduces an expanded keymapping system with customizable controls, multiple profiles, context-sensitive layers, gesture support, and an improved in-game editor.
 
-PlayTools allows you to control:
+---
 
-- Resolution: Supports 1080p, 4k, 1440p and custom resolution
-- Aspect Ratio: Supports 16:9, 16:10, 4:3 and custom aspect ratio
-- Scale Factor: Supports custom scale factor (e.g. 1.0, 1.5, 2.0)
-- Display Orientation: Supports manually rotating the game window during game play.
-- Application type (most useful case is changing to type `game` and the type reflects in screen time usage)
-- Custom discord activity
-- Device type
+## Features
 
-## Key Mapping
+### Advanced Keymapping
 
-PlayTools provides a key mapping tool to map game actions to the keyboard, mouse, trackpad or controller.
+PlayTools 2.0 allows you to translate keyboard, mouse, trackpad, and controller inputs into touchscreen actions.
 
-Supported input devices include:
+Supported controls include:
 
-- Keyboard
-- Mouse
-- Trackpad
-- Controller
+- **Buttons** – Map keyboard keys and other inputs to touchscreen buttons.
+- **Joysticks** – Create virtual joysticks with WASD movement.
+- **Mouse Look** – Control in-game cameras using mouse movement.
+- **Swipes** – Simulate touchscreen swipes with customizable paths.
+- **Pinch Gestures** – Simulate two-finger pinch and zoom gestures.
+- **Tap Chains** – Execute sequences of touchscreen taps with adjustable delays.
+- **Draggable Controls** – Position and configure controls directly over the game.
 
-Input from these devices can be mapped to these in-game actions:
+### Profiles and Context Layers
 
-- Button
-- Joystick (e.g. WASD)
-- Camera Control (usually by mouse)
-- Draggable Button (e.g. wheel menu selection)
+Organize your keybindings with separate profiles and layers.
 
-More mapping options such as swiping will be added in the future.
+- Create multiple profiles for different games or playstyles.
+- Configure a default layer and additional context layers.
+- Switch between layers using keyboard shortcuts.
+- Use toggle or hold-based layer switching.
+- Duplicate profiles and import or export configurations as JSON.
 
-## Bypassing
+Context layers allow you to have different controls for different situations without having to recreate your entire keymapping setup.
 
-Games designed for iOS devices may not work properly on macOS. PlayTools provides a solution to bypass these issues.
+### In-Game Keymapping Editor
 
-### Jailbreak Bypassing
+Open the keymapping editor with **Command + K**.
 
-Some games refuse to work on macOS because they detect the environment as a jailbroken device. PlayTools hijacks the detection process of popular jailbreak detection tools, so that the game will think it is running on a non-jailbroken device.
+The editor provides a visual interface for creating and adjusting controls directly over the game.
 
-PlayTools also allows per-game configuration for more advanced jailbreak bypassing techniques.
+Features include:
 
-### PlayChain
+- Transparent editing overlay.
+- Drag-and-drop control positioning.
+- Resizable controls.
+- Alignment grid and snapping.
+- Fine positioning with arrow keys.
+- Floating control inspector.
+- Screenshot-based layout editing.
+- Gesture preview and testing tools.
 
-PlayChain is a tool that solves key chain issues by replacing the game's key chain with a custom one. Key chain issues usually prevent the game from logging in.
+You can also adjust control positions and sizes using normalized coordinates, helping layouts adapt to different window dimensions.
 
-### Introspection Library
+### Customizable Movement
 
-Some games only work under debug environment. By inserting the Introspection Library, PlayTools tricks the game into thinking it is running under debug environment.
+The joystick system includes several movement options:
 
-# Advanced Input and Editor
+- Adjustable deadzones.
+- Linear and exponential response curves.
+- Custom walk radius.
+- Sprint thresholds.
+- Configurable sprint modifiers.
+- Normalized diagonal movement.
 
-See [Advanced input and keymapping](docs/INPUT_GUIDE.md) for normalized profiles, context layers, gesture controls and the editor overlay. See [CI build instructions](docs/BUILDING.md) for the unsigned framework workflow.
+### Mouse and Camera Controls
 
-# How to Use
+Mouse-look provides additional customization for games that use touchscreen camera controls.
 
-PlayTools is shipped with PlayCover, and is installed together with the game. You do not need to install PlayTools manually.
+Options include:
 
-PlayTools provides in-game menus mostly for key mapping setup. Other features are accessible through the PlayCover settings menu.
+- Independent horizontal and vertical sensitivity.
+- Mouse acceleration.
+- Adjustable edge margins.
+- Cursor switching between camera movement and normal pointer interaction.
 
-Localization is handled in [Weblate](https://hosted.weblate.org/projects/playcover/).
+The default cursor toggle is the backtick key.
 
-# How it Works
+### Display and Compatibility
 
-PlayTools runs alongside of the game. During IPA installation, PlayTools is inserted into the game's executable. When the game is launched, PlayTools will be launched together.
+PlayTools retains the original display and compatibility functionality.
 
-PlayTools uses swizzle techniques to replace framework methods and system calls with the versions provided by PlayTools. During game play, PlayTools intercepts game input events and translates them to the corresponding touch events and feed them to the game.
+This includes:
 
-# How to Build
+- Custom display resolutions.
+- Aspect-ratio adjustments.
+- Custom scale factors.
+- Display orientation control.
+- Application type configuration.
+- Custom Discord activity.
+- Device type configuration.
+- Jailbreak detection bypasses.
+- PlayChain keychain compatibility.
+- Introspection Library support.
 
-PlayTools is built using Xcode.
+---
 
-## Production Build
-In release builds, the building script of PlayCover will automatically fetch the latest version of PlayTools from the official repository and build it. Generally, you do not need to build PlayTools manually.
+## Installation
 
-To build PlayCover with a specific version of PlayTools, mostly for testing purposes, change the [Cartfile](https://github.com/PlayCover/PlayCover/blob/develop/Cartfile) of PlayCover to point to the specific version of PlayTools. You can specify which branch/tag of which repository to build from.
+PlayTools is designed to work alongside PlayCover.
 
-You can also edit the Cartfile to build from a local directory. To do this, edit the Cartfile to be:
-```
-git "file:///path/to/playtools" "branch or tag"
-```
-See [Cartfile format](https://github.com/Carthage/Carthage/blob/master/Documentation/Artifacts.md#example-cartfile)
+It is not a standalone application and does not replace PlayCover.
 
-In most cases, `Cartfile.resolved` would be automatically updated based on the Cartfile. In rare cases, you may need to manually edit the resolved file.
+PlayTools is normally bundled with PlayCover and injected into games during IPA installation. Custom builds of this repository can be integrated into PlayCover using the appropriate framework conversion, installation, and signing process.
 
-## Development Build
-PlayTools can also be built separately. This is useful when you want to modify the source code.
+For custom framework builds, see [Building PlayTools](docs/BUILDING.md).
 
-To do so, 
+**Note:** This repository produces an unsigned ARM64 framework. It is not a ready-to-install macOS application.
 
-1. Clone the PlayTools repository.
+---
 
-1. Open the PlayTools project in Xcode.
+## Building from Source
 
-1. Set the development team in the Xcode project settings. Both `PlayTools` and `AKInterface` targets need to be set. You may need to create a development team first.
+PlayTools 2.0 uses Xcode and Swift Package Manager.
 
-1. Build PlayTools towards iOS platform. This will create a `PlayTools.framework` in the build directory.
+### GitHub Actions
 
-1. Find the build path. This can be done by right clicking on `PlayTools.framework` in `Product`, and selecting `Show in Finder`. 
+The easiest way to build the framework is through GitHub Actions.
 
-6. Deploy the build. Replace the `BUILD_PATH` in the following script with your build path and run:
+1. Fork or clone this repository to your GitHub account.
+2. Open the repository's **Actions** tab.
+3. Select **Build PlayTools**.
+4. Click **Run workflow**.
+5. Wait for the workflow to complete successfully.
+6. Open the completed workflow run.
+7. Download the `PlayTools-framework-unsigned` artifact.
+8. Extract `PlayTools.framework.zip`.
 
-```bash
-#!/bin/sh
-BUILD_PATH=~/Library/Developer/Xcode/DerivedData/PlayTools-<YOUR-UUID>/Build/Products/Debug-iphoneos
+The generated framework includes the embedded `AKInterface.bundle`.
 
-echo "Converting to maccatalyst"
-vtool \
-	-set-build-version maccatalyst 11.0 14.0 \
-	-replace -output \
-	"$BUILD_PATH/PlayTools.framework/PlayTools" \
-	"$BUILD_PATH/PlayTools.framework/PlayTools"
+The artifact is an unsigned ARM64 Release build. It still requires PlayCover's Mac Catalyst conversion, installation, and signing process.
 
-echo "Codesigning PlayTools"
-codesign -fs- "$BUILD_PATH/PlayTools.framework/PlayTools"
+Build artifacts are retained for 14 days.
 
-echo "Copying to PlayCover"
-rm -r "/Applications/PlayCover.app/Contents/Frameworks/PlayTools.framework"
-cp -r "$BUILD_PATH/PlayTools.framework" "/Applications/PlayCover.app/Contents/Frameworks/"
+For detailed instructions, see [BUILDING.md](docs/BUILDING.md).
 
-```
-This script transforms the target platform to Mac Catalyst, codesigns PlayTools and copies the binaries into the PlayCover App.
+### Local Development
 
-7. Relaunch PlayCover.
+You can also open `PlayTools.xcodeproj` in Xcode and build the project locally.
 
-### Temporary Deploy
+The project contains separate targets for the PlayTools framework and its native macOS interface bridge.
 
-If you are debugging and testing your own code, relaunching PlayCover every time you make a change is a bit annoying. 
+---
 
-To avoid this, run this script instead:
+## Configuration and Compatibility
 
-```bash
-#!/bin/sh
-BUILD_PATH=~/Library/Developer/Xcode/DerivedData/PlayTools-<YOUR-UUID>/Build/Products/Debug-iphoneos
+### Keymapping Profiles
 
-echo "Converting to maccatalyst"
-vtool \
-	-set-build-version maccatalyst 11.0 14.0 \
-	-replace -output \
-	"$BUILD_PATH/PlayTools.framework/PlayTools" \
-	"$BUILD_PATH/PlayTools.framework/PlayTools"
+PlayTools 2.0 uses version 3 keymapping profiles.
 
-echo "Codesigning PlayTools"
-codesign -fs- "$BUILD_PATH/PlayTools.framework/PlayTools"
+Control positions, sizes, and gesture coordinates use normalized values, allowing layouts to adapt to different screen and window dimensions.
 
-echo "Copying to frameworks"
-cp "$BUILD_PATH/PlayTools.framework/PlayTools" "~/Library/Frameworks/PlayTools.framework/"
-```
+Existing version 2 profiles are migrated automatically when they are saved for the first time. A backup of the original profile is retained with a `.v2-backup` suffix.
 
-This only copies `PlayTools.framework/PlayTools` to `~/Library/Frameworks/PlayTools.framework/`, instead of the whole `PlayTools.framework` directory into PlayCover. Changes take effect immediately, no PlayCover relaunch needed. Changes will be lost when you relaunch PlayCover.
+**Important:** Older PlayCover editors that only support version 2 profiles should not be used to rewrite version 3 configurations.
 
-However, If you modified `AKInerface` or added localization strings, the temporary deploy method may not work for you. You may copy the whole `PlayTools.framework` as described above, or directly copy them into the game you're testing on:
-```bash
-#!/bin/sh
-BUILD_PATH=~/Library/Developer/Xcode/DerivedData/PlayTools-<YOUR-UUID>/Build/Products/Debug-iphoneos
+### Testing
 
-cp "$BUILD_PATH/PlayTools.framework/PlugIns/AKInterface.bundle" "~/Library/Containers/io.playcover.PlayCover/Applications/<YOUR-GAME-NAME>.app/PlugIns"
+Building successfully does not guarantee that every game will work correctly.
 
-cp "$BUILD_PATH/PlayTools.framework/*.lproj" "~/Library/Containers/io.playcover.PlayCover/Applications/<YOUR-GAME-NAME>.app/"
-```
-This will be overwritten when you launch the game through PlayCover. You can launch the game from Finder to avoid this.
+Some functionality requires testing inside a running game on macOS. In particular, mouse input, simulated touches, gestures, window focus changes, and context-layer switching should be tested before using a configuration in a live match.
 
-# Products
+---
 
-## PlayTools
+## Documentation
 
-The main part of PlayTools. This ends up as a dynamic library. This part is built towards iOS platform because it uses iOS APIs that are not available on Mac Catalyst.
+- [Advanced Input and Keymapping Guide](docs/INPUT_GUIDE.md)
+- [Build Instructions](docs/BUILDING.md)
 
-## AKInerface
+---
 
-A bridge that encapsulates native macOS APIs to expose an interface for PlayTools. This includes manipulating mouse and keyboard events, controlling cursor and application state, and reading window information.
+## Credits
 
-## Localizable Strings
+**Original PlayTools**
 
-Localizations for PlayTools are tricky. As PlayTools runs as a dynamic library inside the game, localizable strings must be copied into the game to take effect. This is done during IPA installation and every launch of the game through PlayCover.
+PlayTools 2.0 is based on the original PlayTools project developed for PlayCover.
 
-To avoid conflicting with the game's own localizable strings, PlayTools' localizable strings are renamed to `PlayTools.strings`, instead of the default `Localizable.strings`.
+- [PlayCover](https://github.com/PlayCover/PlayCover)
+- [Original PlayTools](https://github.com/PlayCover/PlayTools)
 
+**PlayTools 2.0**
+
+Modified and maintained by [@vhuicatnogr](https://github.com/vhuicatnogr).
+
+---
+
+## License
+
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
+
+See [LICENSE](LICENSE) for the full license text.
