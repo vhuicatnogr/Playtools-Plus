@@ -45,6 +45,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         addSubview(canvas)
         addSubview(chrome)
         addSubview(inspector)
+        inspector.isHidden = true
         let tap = UITapGestureRecognizer(target: self, action: #selector(doubleClick(sender:)))
         tap.delegate = self
         addGestureRecognizer(tap)
@@ -76,10 +77,16 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         referenceImage.frame = screen.contentRect
         canvas.frame = bounds
         let safe = bounds.inset(by: safeAreaInsets)
-        chrome.frame = CGRect(x: safe.minX + 8, y: safe.minY + 8, width: max(1, safe.width - 16), height: 126)
-        inspector.frame = CGRect(x: max(safe.minX + 8, safe.maxX - 278), y: safe.minY + 142,
-                                 width: max(1, min(270, safe.width - 16)), height: max(120, safe.height - 150))
-            .offsetBy(dx: inspector.floatingOffset.x, dy: inspector.floatingOffset.y)
+        let width = max(1, min(680, safe.width - 16))
+        let height = min(chrome.preferredHeight, max(34, safe.height - 16))
+        let origin = chrome.frame.isEmpty ? CGPoint(x: safe.minX + 8, y: safe.maxY - height - 8) : chrome.frame.origin
+        chrome.frame = CGRect(x: min(max(safe.minX, origin.x), safe.maxX - width),
+                              y: min(max(safe.minY, origin.y), safe.maxY - height), width: width, height: height)
+        let inspectorWidth = max(1, min(320, safe.width - 16))
+        let inspectorHeight = min(560, max(1, safe.height - 16))
+        inspector.frame = CGRect(x: min(max(safe.minX, safe.midX - inspectorWidth / 2 + inspector.floatingOffset.x), safe.maxX - inspectorWidth),
+                                 y: min(max(safe.minY, safe.midY - inspectorHeight / 2 + inspector.floatingOffset.y), safe.maxY - inspectorHeight),
+                                 width: inspectorWidth, height: inspectorHeight)
         editor.controls.forEach { $0.refreshGeometry() }
         layoutHandles()
         canvas.setNeedsDisplay()
@@ -157,10 +164,20 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         editor.controls.forEach { $0.focus(false) }
         editor.focusedControl = nil
         refreshSelection()
-        EditorCircleMenu.shared.add(sender.location(in: self))
+        inspector.close()
+        editor.createPendingButton(at: sender.location(in: self))
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         touch.view === self || touch.view === canvas || touch.view === referenceImage
+    }
+    @objc func openControlSettings(_ sender: UITapGestureRecognizer) {
+        guard let element = sender.view as? Element else { return }
+        editor.finishInputCapture()
+        editor.updateFocus(button: element)
+        inspector.isPresented = true
+        inspector.refresh()
+        setNeedsLayout()
+        bringChromeForward()
     }
     @objc func pressed(sender: UIButton!) {
         if let element = sender as? Element {

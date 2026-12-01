@@ -3,6 +3,12 @@ import UIKit
 
 final class EditorInspector: UIVisualEffectView {
     var floatingOffset = CGPoint.zero
+    var isPresented = false
+    func close() {
+        editor.view.endEditing(true)
+        isPresented = false
+        isHidden = true
+    }
     private let scroll = UIScrollView()
     private let stack = UIStackView()
     init() {
@@ -25,7 +31,7 @@ final class EditorInspector: UIVisualEffectView {
     func refresh() {
         if editor.view?.isEditingText == true { return }
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
-        guard let selected = editor.selectedEditingControl else { isHidden = true; return }
+        guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
         let title = UILabel()
         title.text = "Inspector · drag to move"
@@ -34,6 +40,7 @@ final class EditorInspector: UIVisualEffectView {
         title.isUserInteractionEnabled = true
         title.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
         stack.addArrangedSubview(title)
+        action("Done") { [weak self] in self?.close() }
         addLabel("Click a control, then press its binding key. Arrow keys nudge 1 physical pixel.")
         let transform = selected.editableTransform
         number("X ratio", value: transform.xCoord, limits: 0...1) { value in

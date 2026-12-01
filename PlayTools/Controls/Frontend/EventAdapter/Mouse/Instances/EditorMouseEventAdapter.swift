@@ -10,6 +10,7 @@ import Foundation
 // Mouse events handler when in editor mode
 
 public class EditorMouseEventAdapter: MouseEventAdapter {
+    private var capturingLeftClick = false
     private static let buttonName: [String] = [
 //        "InvalidMouseButton",
         KeyCodeNames.leftMouseButton,
@@ -41,12 +42,24 @@ public class EditorMouseEventAdapter: MouseEventAdapter {
     }
 
     public func handleMove(deltaX: CGFloat, deltaY: CGFloat) -> Bool {
-        false
+        DispatchQueue.main.async {
+            editor.captureMouseMotion(deltaX: deltaX, deltaY: deltaY)
+        }
+        return false
     }
 
     public func handleLeftButton(pressed: Bool) -> Bool {
-        // Event flows to EditorController via UIKit
-        false
+        // Consume the binding click so it cannot also create a second control.
+        if pressed, editor.pendingInput != nil, !editor.choosingJoystick { capturingLeftClick = true }
+        if capturingLeftClick {
+            if pressed {
+                DispatchQueue.main.async { _ = editor.bindPendingInput(name: KeyCodeNames.leftMouseButton) }
+            } else {
+                capturingLeftClick = false
+            }
+            return true
+        }
+        return false
     }
 
     public func cursorHidden() -> Bool {

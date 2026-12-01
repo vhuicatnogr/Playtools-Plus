@@ -49,7 +49,12 @@ Features include:
 - Resizable controls.
 - Alignment grid and snapping.
 - Fine positioning with arrow keys.
-- Floating control inspector.
+- Double-click any control to open its movable settings window.
+- Movable, foldable tools window for profiles, layers, imports and presets.
+- Click empty canvas space to immediately create a button and capture its input.
+- Press W during initial binding to choose a WASD joystick or a simple W button.
+- Move the mouse rapidly during initial binding to create a mouse-look drag area.
+- Editor opening and saving are free of the large legacy banners.
 - Screenshot-based layout editing.
 - Gesture preview and testing tools.
 
@@ -100,15 +105,62 @@ This includes:
 
 ## Installation
 
-PlayTools is designed to work alongside PlayCover.
+### Download and prepare a build
 
-It is not a standalone application and does not replace PlayCover.
+1. Build this source through **Actions → Build PlayTools → Run workflow**, as described below.
+2. Download the successful run's `PlayTools-framework-unsigned-<run number>` artifact.
+3. Extract the artifact ZIP, then extract the **inner `PlayTools.framework.zip`**. You should now have a `PlayTools.framework` directory containing `PlayTools` and `PlugIns/AKInterface.bundle`.
+4. Quit your game and PlayCover. Back up your PlayCover app and export any existing keymaps.
+5. Install the framework using the local development procedure below. This requires an Apple Silicon Mac and Apple's Command Line Tools (`xcode-select --install`). Local source builds require full Xcode and its iOS SDK.
 
-PlayTools is normally bundled with PlayCover and injected into games during IPA installation. Custom builds of this repository can be integrated into PlayCover using the appropriate framework conversion, installation, and signing process.
+### Install into a local PlayCover app
 
-For custom framework builds, see [Building PlayTools](docs/BUILDING.md).
+The unsigned artifact is built for iOS. Convert its binary to Mac Catalyst, arrange the framework as a macOS versioned bundle, and sign it before installing. In Terminal, change the first two paths to match your extracted framework and PlayCover app. The example uses your personal Applications folder.
 
-**Note:** This repository produces an unsigned ARM64 framework. It is not a ready-to-install macOS application.
+```bash
+set -e
+PLAYTOOLS_BUILD="$HOME/Downloads/PlayTools.framework"
+PLAYCOVER_APP="$HOME/Applications/PlayCover.app"
+test -f "$PLAYTOOLS_BUILD/PlayTools"
+test -f "$PLAYTOOLS_BUILD/PlugIns/AKInterface.bundle/Contents/MacOS/AKInterface"
+test -d "$PLAYCOVER_APP/Contents/Frameworks"
+
+# Save a complete recoverable copy before changing the app.
+PLAYTOOLS_BACKUP="$HOME/Downloads/PlayCover-before-PlayTools-$(date +%Y%m%d-%H%M%S).app"
+ditto "$PLAYCOVER_APP" "$PLAYTOOLS_BACKUP"
+PLAYTOOLS_STAGE="$(mktemp -d)/PlayTools.framework"
+mkdir -p "$PLAYTOOLS_STAGE/Versions/A/Resources"
+cp "$PLAYTOOLS_BUILD/PlayTools" "$PLAYTOOLS_STAGE/Versions/A/PlayTools"
+cp "$PLAYTOOLS_BUILD/Info.plist" "$PLAYTOOLS_STAGE/Versions/A/Resources/Info.plist"
+for item in "$PLAYTOOLS_BUILD"/*.lproj; do
+    [ ! -d "$item" ] || ditto "$item" "$PLAYTOOLS_STAGE/Versions/A/Resources/$(basename "$item")"
+done
+for item in PlugIns Modules Headers; do
+    if [ -d "$PLAYTOOLS_BUILD/$item" ]; then
+        ditto "$PLAYTOOLS_BUILD/$item" "$PLAYTOOLS_STAGE/Versions/A/$item"
+        ln -s "Versions/Current/$item" "$PLAYTOOLS_STAGE/$item"
+    fi
+done
+ln -s A "$PLAYTOOLS_STAGE/Versions/Current"
+ln -s Versions/Current/PlayTools "$PLAYTOOLS_STAGE/PlayTools"
+ln -s Versions/Current/Resources "$PLAYTOOLS_STAGE/Resources"
+chmod +x "$PLAYTOOLS_STAGE/PlayTools" "$PLAYTOOLS_STAGE/PlugIns/AKInterface.bundle/Contents/MacOS/AKInterface"
+xcrun vtool -set-build-version maccatalyst 11.0 14.0 -replace     -output "$PLAYTOOLS_STAGE/PlayTools" "$PLAYTOOLS_STAGE/PlayTools"
+codesign --force --deep --sign - "$PLAYTOOLS_STAGE"
+codesign --verify --deep --strict "$PLAYTOOLS_STAGE"
+
+rm -rf "$PLAYCOVER_APP/Contents/Frameworks/PlayTools.framework"
+ditto "$PLAYTOOLS_STAGE" "$PLAYCOVER_APP/Contents/Frameworks/PlayTools.framework"
+codesign --force --deep --sign - --options 0 "$PLAYCOVER_APP"
+codesign --verify --deep --strict "$PLAYCOVER_APP"
+open "$PLAYCOVER_APP"
+```
+
+This procedure applies an ad-hoc local signature. The modified app no longer retains its original developer signature. If macOS requests approval, review it in System Settings → Privacy & Security. A PlayCover update may replace the custom framework, requiring installation again.
+
+Launch the game through PlayCover so it refreshes its runtime framework and bridge. If the game has no PlayTools injection, enable it through the game's PlayCover settings. Open the editor with **Command + K** to verify the movable tools window and new input flow. Existing games may need a full quit and relaunch. Restoring the saved app backup and relaunching PlayCover restores the previous bundled runtime.
+
+For build details, see [Building PlayTools](docs/BUILDING.md).
 
 ---
 
@@ -144,6 +196,23 @@ You can also open `PlayTools.xcodeproj` in Xcode and build the project locally.
 The project contains separate targets for the PlayTools framework and its native macOS interface bridge.
 
 ---
+
+## Using the new editor
+
+1. Press **Command + K** while the game is open.
+2. Click an empty area. A button appears immediately with **Press input** on it.
+3. Press a keyboard key, click the left or right mouse button, or press another supported input to bind it. The click that created the button is kept separate from its binding click.
+4. Press **W** at this step to choose **WASD joystick** or **Simple W button**.
+5. To create a mouse-look drag area, move the mouse rapidly while **Press input** is shown. The provisional button converts at its original position after at least 90 points of movement within 0.3 seconds. Ordinary movement after binding does not create extra areas.
+6. Press **Escape** while waiting for input to delete the provisional button. Unbound provisional buttons are excluded when saving.
+7. Drag a control to position it. Double-click a button, mouse area, or joystick to open its settings window. Use **Done** to close the window and drag its title to move it.
+8. Drag the tools window by its title to uncover any part of the canvas, including the top. Double-click that title to fold or unfold the tools. Its rows scroll horizontally when more tools are available than fit on screen.
+9. Use the palette inside the floating tools window for swipes, pinch gestures, macros, layer switchers, and presets. Select a control and press a new key to rebind it. Joystick direction buttons can be bound individually.
+10. Press **Command + K** again or choose **Save & close** to save and return to the game. Saving no longer shows a banner.
+
+Double-click settings include position, diameter, trigger behavior, joystick response and deadzone, mouse sensitivity, and gesture options as appropriate to the selected control. Arrow keys still nudge a selected control by one physical pixel. Text fields accept typing normally.
+
+The default cursor toggle is **backtick**, and the default gameplay HUD shortcut is **F10**. The gameplay HUD has its own toggle in the floating tools window. Profile and layer settings, reference images, grid and snapping, JSON import/export, and testing remain available there.
 
 ## Configuration and Compatibility
 

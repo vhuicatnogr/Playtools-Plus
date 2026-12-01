@@ -22,6 +22,7 @@ extension EditorController {
             return
         }
         if testMode { view.previewKey(code); return }
+        if bindPendingInput(code: code) { return }
         let nudge = 1 / max(1, editorWindow?.screen.scale ?? UIScreen.main.scale)
         switch GCKeyCode(rawValue: code) {
         case .leftArrow: selectedEditingControl?.move(deltaY: 0, deltaX: -nudge)
@@ -33,6 +34,7 @@ extension EditorController {
         view.refreshSelection()
     }
     func reloadControls() {
+        finishInputCapture()
         controls.forEach { $0.remove() }
         controls.removeAll()
         focusedControl = nil
@@ -135,5 +137,90 @@ extension EditorController {
         }
         testRefreshWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+}
+
+// New controls remain visible while their first input is captured.
+extension EditorController {
+    func createPendingButton(at point: CGPoint) {
+        finishInputCapture()
+        addButton(point)
+        pendingInput = focusedControl
+        pendingInput?.button.setTitle("Press input", for: .normal)
+        motionStartedAt = 0
+        motionDistance = 0
+        view.refreshChrome()
+    }
+
+    func finishInputCapture() {
+        pendingInput = nil
+        motionStartedAt = 0
+        motionDistance = 0
+        choosingJoystick = false
+        view?.refreshChrome()
+    }
+
+    @discardableResult
+    func bindPendingInput(name: String) -> Bool {
+        guard let pending = pendingInput else { return false }
+        guard !choosingJoystick else { return true }
+        pending.setKey(name: name)
+        finishInputCapture()
+        view.refreshSelection()
+        return true
+    }
+
+    @discardableResult
+    func bindPendingInput(code: Int) -> Bool {
+        guard let pending = pendingInput else { return false }
+        guard !choosingJoystick else { return true }
+        if code == GCKeyCode.escape.rawValue {
+            focusedControl = pending
+            removeControl()
+            return true
+        }
+        guard code == GCKeyCode.keyW.rawValue else {
+            pending.setKey(code: code)
+            finishInputCapture()
+            view.refreshSelection()
+            return true
+        }
+        choosingJoystick = true
+        let dialog = UIAlertController(title: "Use W for…", message: nil, preferredStyle: .alert)
+        dialog.addAction(UIAlertAction(title: "WASD joystick", style: .default) { [weak self, weak pending] _ in
+            guard let self = self, let pending = pending, self.pendingInput === pending else { return }
+            let point = pending.button.center
+            self.focusedControl = pending
+            self.removeControl()
+            self.addJoystick(point)
+            self.view.refreshSelection()
+        })
+        dialog.addAction(UIAlertAction(title: "Simple W button", style: .default) { [weak self, weak pending] _ in
+            guard let self = self, let pending = pending, self.pendingInput === pending else { return }
+            pending.setKey(code: code)
+            self.finishInputCapture()
+            self.view.refreshSelection()
+        })
+        dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+            self?.choosingJoystick = false
+        })
+        view.parentViewController?.present(dialog, animated: true)
+        return true
+    }
+
+    func captureMouseMotion(deltaX: CGFloat, deltaY: CGFloat) {
+        guard editorMode, !testMode, !choosingJoystick, let pending = pendingInput else { return }
+        let now = Date.timeIntervalSinceReferenceDate
+        if motionStartedAt == 0 || now - motionStartedAt > 0.3 {
+            motionStartedAt = now
+            motionDistance = 0
+        }
+        motionDistance += hypot(deltaX, deltaY)
+        guard motionDistance >= 90 else { return }
+        let point = pending.button.center
+        focusedControl = pending
+        removeControl()
+        addMouseArea(point)
+        view.refreshSelection()
     }
 }

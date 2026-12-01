@@ -3,6 +3,10 @@ import UniformTypeIdentifiers
 
 final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDocumentPickerDelegate, UIDragInteractionDelegate {
     let layerHoldSwitch = UISwitch()
+    private let titleBar = UILabel()
+    private let captureLabel = UILabel()
+    private var folded = false
+    var preferredHeight: CGFloat { folded ? 34 : 190 }
     private let profileButton = UIButton(type: .system)
     private weak var testButton: UIButton?
     private let layers = UISegmentedControl(items: ["Default"])
@@ -22,6 +26,18 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         rows.distribution = .fillEqually
         rows.spacing = 2
         contentView.addSubview(rows)
+        titleBar.text = "PlayTools tools · drag to move · double-click to fold"
+        titleBar.textColor = .white
+        titleBar.font = .systemFont(ofSize: 12, weight: .semibold)
+        titleBar.isUserInteractionEnabled = true
+        titleBar.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
+        let fold = UITapGestureRecognizer(target: self, action: #selector(foldPanel))
+        fold.numberOfTapsRequired = 2
+        titleBar.addGestureRecognizer(fold)
+        contentView.addSubview(titleBar)
+        captureLabel.font = .systemFont(ofSize: 11)
+        captureLabel.textColor = .systemYellow
+        contentView.addSubview(captureLabel)
         profileButton.showsMenuAsPrimaryAction = true
         let first = UIStackView()
         first.spacing = 10
@@ -101,7 +117,26 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         rows.addArrangedSubview(scroller(palette))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layoutSubviews() { super.layoutSubviews(); rows.frame = contentView.bounds.insetBy(dx: 10, dy: 3) }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        titleBar.frame = CGRect(x: 12, y: 0, width: bounds.width - 24, height: 34)
+        captureLabel.frame = CGRect(x: 12, y: 34, width: bounds.width - 24, height: 24)
+        rows.frame = CGRect(x: 10, y: 60, width: bounds.width - 20, height: max(0, bounds.height - 64))
+        rows.isHidden = folded
+        captureLabel.isHidden = folded
+    }
+    @objc private func movePanel(_ sender: UIPanGestureRecognizer) {
+        guard let host = superview as? EditorView else { return }
+        let delta = sender.translation(in: host)
+        frame.origin.x += delta.x
+        frame.origin.y += delta.y
+        sender.setTranslation(.zero, in: host)
+        host.setNeedsLayout()
+    }
+    @objc private func foldPanel() {
+        folded.toggle()
+        superview?.setNeedsLayout()
+    }
     private func button(_ title: String, action: @escaping () -> Void) -> UIButton {
         let control = UIButton(type: .system)
         control.setTitle(title, for: .normal)
@@ -123,6 +158,9 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         return scroll
     }
     func refresh() {
+        captureLabel.text = editor.pendingInput == nil
+            ? "Click the canvas to add · double-click a control for settings"
+            : "Press a key / click a mouse button / move mouse rapidly · Esc cancels"
         testButton?.setTitle(editor.testMode ? "TEST ON - dry run" : "Test off", for: .normal)
         testButton?.tintColor = editor.testMode ? .systemTeal : .white
         profileButton.setTitle("Profile: \(keymap.currentKeymapName)", for: .normal)

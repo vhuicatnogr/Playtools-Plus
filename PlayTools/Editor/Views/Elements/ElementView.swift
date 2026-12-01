@@ -19,6 +19,9 @@ class Element: UIButton {
         addTarget(editor.view, action: #selector(editor.view.pressed(sender:)), for: .touchUpInside)
         let recognizer = UIPanGestureRecognizer(target: editor.view, action: #selector(editor.view.dragged(_:)))
         addGestureRecognizer(recognizer)
+        let doubleTap = UITapGestureRecognizer(target: editor.view, action: #selector(EditorView.openControlSettings(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
         isUserInteractionEnabled = true
         clipsToBounds = true
         titleLabel?.minimumScaleFactor = 0.01

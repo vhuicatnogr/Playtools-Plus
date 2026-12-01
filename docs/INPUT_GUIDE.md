@@ -2,6 +2,8 @@
 
 Open the in-game keymapping editor with Command-K. Changes are saved to the current profile and selected layer. The overlay is transparent so controls can be aligned against the game, or a loaded reference screenshot can be used to edit without entering a live match. Screenshot editing uses the in-game framework overlay with a static backdrop; this repository does not add a standalone desktop editor.
 
+Drag the tools title to move it and double-click the title to fold it. The editor-opening and saved banners have been removed.
+
 ## Coordinates and existing profiles
 
 Version 3 stores X/Y positions and control diameters as ratios from 0 to 1. A diameter is a fraction of the longest axis of the usable content rectangle. Gesture endpoints, arc control points and pinch radii also use ratios. The usable rectangle excludes the window's safe-area insets. The optional aspect-fit setting centers a rectangle with the profile's reference aspect ratio inside that safe area.
@@ -12,15 +14,15 @@ Version-2 X/Y values were already ratios; only their percentage-based sizes need
 
 Profiles are separate per-game layouts. A profile contains a Default layer plus named context layers, each with its own controls and gestures. Select or duplicate profiles in the editor and use JSON import/export to exchange them. Imports are validated before being saved and never overwrite an existing profile with the same name.
 
-Select a layer in the editor header. A layer hotkey can either toggle that layer or act as a hold modifier. Releasing a hold modifier restores the previously selected layer; nested hold modifiers unwind in order. Switching a profile, layer or window geometry cancels the previous simulated touches before rebuilding actions.
+Select a layer in the floating tools window. A layer hotkey can either toggle that layer or act as a hold modifier. Releasing a hold modifier restores the previously selected layer; nested hold modifiers unwind in order. Switching a profile, layer or window geometry cancels the previous simulated touches before rebuilding actions.
 
 ## Buttons, joystick and camera
 
-Use the palette to add buttons, WASD joysticks, mouse-look areas, swipes, pinch gestures and tap chains. Select a control to edit its normalized position, size and supported options in the floating inspector. Drag controls on the canvas, resize with the handles, enable the alignment grid and snapping, or use the arrow keys for fine adjustment. Text fields retain normal keyboard entry while focused.
+Click empty canvas space to create a button immediately, then press its input. W offers a WASD joystick or a simple W button. Rapid movement of at least 90 points within 0.3 seconds while awaiting input converts the provisional button to a mouse-look area. Escape cancels it. The palette in the movable tools window also provides buttons, WASD joysticks, mouse-look areas, swipes, pinch gestures and tap chains. Double-click a control to open its movable settings window and edit its normalized position, size and supported options. Close it with Done. Drag controls on the canvas, resize with the handles, enable the alignment grid and snapping, or use the arrow keys for fine adjustment. Text fields retain normal keyboard entry while focused.
 
 Button trigger modes include Hold, Tap and Toggle. Compound sequences use a gesture mapping. Joystick options include deadzone, linear or exponential response, walk radius, sprint threshold and sprint key. Keyboard diagonals are normalized to avoid a faster diagonal; the default sprint modifier is left Shift. Mouse-look options provide separate X/Y sensitivity, acceleration and an edge margin for lifting and re-centering the virtual drag before reaching the content boundary.
 
-A Layer Switcher palette item creates a positioned control, bound to F6 by default, with a named target layer and Toggle/Hold behavior. Its key remains global across layers so a held switch can always return on release. The header also provides a separate +Layer action.
+A Layer Switcher palette item creates a positioned control, bound to F6 by default, with a named target layer and Toggle/Hold behavior. Its key remains global across layers so a held switch can always return on release. The floating tools window also provides a separate +Layer action.
 
 Mouse-look defaults to no deadzone so small relative movements are preserved; joystick defaults retain a radial deadzone.
 

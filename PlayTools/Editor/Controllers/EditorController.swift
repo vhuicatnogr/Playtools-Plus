@@ -13,6 +13,10 @@ class EditorController {
     var testMode = false
     var testRefreshWork: DispatchWorkItem?
     var captureShortcut: String?
+    weak var pendingInput: ControlElement?
+    var motionStartedAt: TimeInterval = 0
+    var motionDistance: CGFloat = 0
+    var choosingJoystick = false
 
     var editorWindow: UIWindow?
     weak var previousWindow: UIWindow?
@@ -27,6 +31,7 @@ class EditorController {
     }
 
     func addControlToView(control: ControlElement) {
+        view.inspector.close()
         controls.append(control)
         view.addSubview(control.button)
         updateFocus(button: control.button)
@@ -35,6 +40,7 @@ class EditorController {
 
     public func updateFocus(button: Element) {
         view.endEditing(true)
+        if focusedControl?.button !== button { view.inspector.close() }
         view.setNeedsFocusUpdate()
         view.updateFocusIfNeeded()
         for cntrl in controls {
@@ -57,6 +63,8 @@ class EditorController {
             testMode = false
             testRefreshWork?.cancel()
             captureShortcut = nil
+            pendingInput = nil
+            choosingJoystick = false
             view?.stopObserving()
             controls.removeAll()
             editorWindow?.isHidden = true
@@ -66,8 +74,6 @@ class EditorController {
             editorWindow = nil
             previousWindow?.makeKeyAndVisible()
             focusedControl = nil
-            Toast.showHint(title: NSLocalizedString("hint.keymapSaved",
-                                                    tableName: "Playtools", value: "Keymap Saved", comment: ""))
         } else {
             keymap.resetHeldLayers()
             previousWindow = screen.keyWindow
@@ -75,15 +81,7 @@ class EditorController {
             editorWindow?.makeKeyAndVisible()
             showButtons()
             view.refreshChrome()
-            Toast.showHint(title: NSLocalizedString("hint.keymappingEditor.title",
-                                                    tableName: "Playtools", value: "Keymapping Editor", comment: ""),
-                           text: [NSLocalizedString("hint.keymappingEditor.content",
-                                                    tableName: "Playtools",
-                                value: "Click a button to edit its position or key bind\n"
-                                        + "Click an empty area to open input menu", comment: "")],
-                           notification: NSNotification.Name.playtoolsCursorWillHide)
         }
-//        Toast.showOver(msg: "\(UIApplication.shared.windows.count)")
         lock.unlock()
     }
 
@@ -98,6 +96,7 @@ class EditorController {
     public func setKey(_ name: String) {
         if editorMode {
             if testMode { return }
+            if bindPendingInput(name: name) { return }
             if name != "Mouse" || focusedControl is MouseAreaModel
                 || focusedControl is JoystickModel
                 || focusedControl is DraggableButtonModel {
@@ -111,6 +110,7 @@ class EditorController {
         guard let control = selectedEditingControl else { return }
         controls.removeAll { $0 === control }
         control.remove()
+        if pendingInput === control { finishInputCapture() }
         focusedControl = nil
         view.refreshSelection()
         scheduleTestRefresh()
@@ -145,6 +145,8 @@ class EditorController {
         keymapData.mouseAreaModel = []
         keymapData.gestureModels = []
         controls.forEach {
+            // Provisional controls are saved only after an input has been assigned.
+            if $0 === pendingInput { return }
             switch $0 {
             case let model as JoystickModel:
                 keymapData.joystickModel.append(model.save())
