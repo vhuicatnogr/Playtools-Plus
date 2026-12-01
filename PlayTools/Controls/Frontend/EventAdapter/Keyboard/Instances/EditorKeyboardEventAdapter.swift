@@ -14,10 +14,6 @@ public class EditorKeyboardEventAdapter: KeyboardEventAdapter {
     private static let FORBIDDEN: [GCKeyCode] = [
         .leftGUI,
         .rightGUI,
-        .leftAlt,
-        .rightAlt,
-        .leftControl,
-        .rightControl,
         .printScreen
     ]
 

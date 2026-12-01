@@ -5,10 +5,12 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
     let layerHoldSwitch = UISwitch()
     private let titleBar = UILabel()
     private let captureLabel = UILabel()
+    private let cancelBinding = UIButton(type: .system)
     private var folded = false
     var preferredHeight: CGFloat { folded ? 34 : 190 }
     private let profileButton = UIButton(type: .system)
     private weak var testButton: UIButton?
+    private weak var cursorShortcutButton: UIButton?
     private let layers = UISegmentedControl(items: ["Default"])
     private let search = UISearchBar()
     private let palette = UIStackView()
@@ -38,6 +40,17 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         captureLabel.font = .systemFont(ofSize: 11)
         captureLabel.textColor = .systemYellow
         contentView.addSubview(captureLabel)
+        cancelBinding.setTitle("Cancel", for: .normal)
+        cancelBinding.addAction(UIAction { _ in
+            if editor.captureShortcut != nil {
+                editor.captureShortcut = nil
+                editor.view.refreshChrome()
+            } else if let pending = editor.pendingInput {
+                editor.focusedControl = pending
+                editor.removeControl()
+            }
+        }, for: .touchUpInside)
+        contentView.addSubview(cancelBinding)
         profileButton.showsMenuAsPrimaryAction = true
         let first = UIStackView()
         first.spacing = 10
@@ -84,7 +97,9 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
             keymap.updateLayerShortcut(id: map.activeLayerID, hotkey: shortcut, hold: self.layerHoldSwitch.isOn)
         }, for: .valueChanged)
         second.addArrangedSubview(layerHoldSwitch)
-        second.addArrangedSubview(button("Cursor hotkey") { [weak self] in self?.capture("cursor") })
+        let cursorShortcut = button("Cursor hotkey") { [weak self] in self?.capture("cursor") }
+        cursorShortcutButton = cursorShortcut
+        second.addArrangedSubview(cursorShortcut)
         second.addArrangedSubview(button("HUD hotkey") { [weak self] in self?.capture("hud") })
         let test = button("Test off") { editor.toggleTestMode() }
         testButton = test
@@ -120,7 +135,10 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
     override func layoutSubviews() {
         super.layoutSubviews()
         titleBar.frame = CGRect(x: 12, y: 0, width: bounds.width - 24, height: 34)
-        captureLabel.frame = CGRect(x: 12, y: 34, width: bounds.width - 24, height: 24)
+        let capturing = editor.pendingInput != nil || editor.captureShortcut != nil
+        cancelBinding.isHidden = folded || !capturing
+        cancelBinding.frame = CGRect(x: bounds.width - 82, y: 34, width: 74, height: 24)
+        captureLabel.frame = CGRect(x: 12, y: 34, width: max(0, bounds.width - (capturing ? 98 : 24)), height: 24)
         rows.frame = CGRect(x: 10, y: 60, width: bounds.width - 20, height: max(0, bounds.height - 64))
         rows.isHidden = folded
         captureLabel.isHidden = folded
@@ -158,9 +176,13 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         return scroll
     }
     func refresh() {
-        captureLabel.text = editor.pendingInput == nil
-            ? "Click the canvas to add · double-click a control for settings"
-            : "Press a key / click a mouse button / move mouse rapidly · Esc cancels"
+        if let shortcut = editor.captureShortcut {
+            captureLabel.text = "Press a key for the \(shortcut) shortcut"
+        } else {
+            captureLabel.text = editor.pendingInput == nil
+                ? "Click canvas to add · double-click a control for settings"
+                : "Press a key, click, or move the mouse rapidly"
+        }
         testButton?.setTitle(editor.testMode ? "TEST ON - dry run" : "Test off", for: .normal)
         testButton?.tintColor = editor.testMode ? .systemTeal : .white
         profileButton.setTitle("Profile: \(keymap.currentKeymapName)", for: .normal)
@@ -168,6 +190,8 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
             UIAction(title: name) { _ in editor.saveButtons(); keymap.selectProfile(at: index); editor.reloadControls() }
         })
         let map = keymap.currentKeymap
+        let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] } ?? "Off"
+        cursorShortcutButton?.setTitle("Cursor hotkey: \(cursorKey)", for: .normal)
         layerIDs = [nil] + map.layers.map { Optional($0.id) }
         layers.removeAllSegments()
         layers.insertSegment(withTitle: "Default", at: 0, animated: false)
@@ -190,8 +214,13 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
             return
         }
         editor.view.endEditing(true)
+        if let pending = editor.pendingInput {
+            editor.focusedControl = pending
+            editor.removeControl()
+        }
         editor.captureShortcut = target
-        Toast.showHint(title: "Press a key for \(target)")
+        refresh()
+        setNeedsLayout()
     }
     func addPrimitive(_ name: String, at point: CGPoint) {
         switch name {

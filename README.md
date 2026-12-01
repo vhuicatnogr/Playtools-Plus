@@ -82,7 +82,7 @@ Options include:
 - Adjustable edge margins.
 - Cursor switching between camera movement and normal pointer interaction.
 
-The default cursor toggle is the backtick key.
+Left Option is the default cursor shortcut. To change it for the current profile, click **Cursor hotkey** in the floating tools panel and press the desired key.
 
 ### Display and Compatibility
 
@@ -204,7 +204,7 @@ The project contains separate targets for the PlayTools framework and its native
 3. Press a keyboard key, click the left or right mouse button, or press another supported input to bind it. The click that created the button is kept separate from its binding click.
 4. Press **W** at this step to choose **WASD joystick** or **Simple W button**.
 5. To create a mouse-look drag area, move the mouse rapidly while **Press input** is shown. The provisional button converts at its original position after at least 90 points of movement within 0.3 seconds. Ordinary movement after binding does not create extra areas.
-6. Press **Escape** while waiting for input to delete the provisional button. Unbound provisional buttons are excluded when saving.
+6. Click **Cancel** in the floating tools panel to delete the provisional button. Escape, backtick, Fn, Control, and Option can be bound as inputs. A mapped key takes priority over the cursor shortcut during gameplay. Unbound provisional buttons are excluded when saving.
 7. Drag a control to position it. Double-click a button, mouse area, or joystick to open its settings window. Use **Done** to close the window and drag its title to move it.
 8. Drag the tools window by its title to uncover any part of the canvas, including the top. Double-click that title to fold or unfold the tools. Its rows scroll horizontally when more tools are available than fit on screen.
 9. Use the palette inside the floating tools window for swipes, pinch gestures, macros, layer switchers, and presets. Select a control and press a new key to rebind it. Joystick direction buttons can be bound individually.
@@ -212,7 +212,7 @@ The project contains separate targets for the PlayTools framework and its native
 
 Double-click settings include position, diameter, trigger behavior, joystick response and deadzone, mouse sensitivity, and gesture options as appropriate to the selected control. Arrow keys still nudge a selected control by one physical pixel. Text fields accept typing normally.
 
-The default cursor toggle is **backtick**, and the default gameplay HUD shortcut is **F10**. The gameplay HUD has its own toggle in the floating tools window. Profile and layer settings, reference images, grid and snapping, JSON import/export, and testing remain available there.
+The default gameplay HUD shortcut is **F10**. The gameplay HUD has its own toggle in the floating tools window. Profile and layer settings, reference images, grid and snapping, JSON import/export, and testing remain available there.
 
 ## Configuration and Compatibility
 

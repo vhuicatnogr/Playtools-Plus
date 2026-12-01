@@ -80,6 +80,11 @@ public class ActionDispatcher {
         }
         return buttonHandlers[key] == nil ? nil : .DEFAULT
     }
+    static func hasButtonBinding(for key: String) -> Bool {
+        handlerLock.lock()
+        defer { handlerLock.unlock() }
+        return buttonHandlers[key]?.isEmpty == false
+    }
     static public func dispatch(key: String, pressed: Bool) -> Bool {
         handlerLock.lock()
         let handlers = buttonHandlers[key] ?? []

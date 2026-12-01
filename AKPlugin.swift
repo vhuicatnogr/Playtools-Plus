@@ -128,11 +128,17 @@ class AKPlugin: NSObject, Plugin {
         NSApplication.shared.terminate(self)
     }
 
-    private var modifierFlag: UInt = 0
-
     // swiftlint:disable:next function_body_length
     func setupKeyboard(keyboard: @escaping (UInt16, Bool, Bool, Bool) -> Bool,
-                       swapMode: @escaping () -> Bool) {
+                       swapMode _: @escaping () -> Bool) {
+        var consumedControls = Set<UInt16>()
+        func isControlChord(_ event: NSEvent) -> Bool {
+            let flags = event.modifierFlags.rawValue
+            return event.modifierFlags.contains(.control) &&
+                ((flags & 0x0001 != 0 && !consumedControls.contains(59)) ||
+                 (flags & 0x2000 != 0 && !consumedControls.contains(62)) ||
+                 (flags & 0x2001 == 0 && consumedControls.isEmpty))
+        }
         func checkCmd(modifier: NSEvent.ModifierFlags) -> Bool {
             if modifier.contains(.command) {
                 self.cmdPressed = true
@@ -147,7 +153,7 @@ class AKPlugin: NSObject, Plugin {
                 return event
             }
             let consumed = keyboard(event.keyCode, true, event.isARepeat,
-                                    event.modifierFlags.contains(.control))
+                                    isControlChord(event))
             if consumed {
                 return nil
             }
@@ -158,31 +164,35 @@ class AKPlugin: NSObject, Plugin {
                 return event
             }
             let consumed = keyboard(event.keyCode, false, false,
-                                    event.modifierFlags.contains(.control))
+                                    isControlChord(event))
             if consumed {
                 return nil
             }
             return event
         })
         NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { event in
-            if checkCmd(modifier: event.modifierFlags) {
-                return event
+            _ = checkCmd(modifier: event.modifierFlags)
+            // AppKit includes side-specific device bits for Option and Control.
+            let flags = event.modifierFlags
+            let pressed: Bool
+            switch event.keyCode {
+            case 58: pressed = flags.rawValue & 0x0020 != 0
+            case 61: pressed = flags.rawValue & 0x0040 != 0
+            case 59: pressed = flags.rawValue & 0x0001 != 0
+            case 62: pressed = flags.rawValue & 0x2000 != 0
+            case 56: pressed = flags.rawValue & 0x0002 != 0
+            case 60: pressed = flags.rawValue & 0x0004 != 0
+            case 57: pressed = flags.contains(.capsLock)
+            case 63: pressed = flags.contains(.function)
+            default: return event
             }
-            let pressed = self.modifierFlag < event.modifierFlags.rawValue
-            let changed = self.modifierFlag ^ event.modifierFlags.rawValue
-            self.modifierFlag = event.modifierFlags.rawValue
-            let changedFlags = NSEvent.ModifierFlags(rawValue: changed)
-            if pressed && changedFlags.contains(.option) {
-                if keyboard(event.keyCode, pressed, false, event.modifierFlags.contains(.control)) { return nil }
-                if swapMode() { return nil }
-                return event
+            let isControl = event.keyCode == 59 || event.keyCode == 62
+            let consumed = keyboard(event.keyCode, pressed, false, false)
+            if isControl {
+                if pressed && consumed { consumedControls.insert(event.keyCode) }
+                if !pressed { consumedControls.remove(event.keyCode) }
             }
-            let consumed = keyboard(event.keyCode, pressed, false,
-                                    event.modifierFlags.contains(.control))
-            if consumed {
-                return nil
-            }
-            return event
+            return consumed ? nil : event
         })
     }
 

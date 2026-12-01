@@ -50,7 +50,12 @@ public class EditorMouseEventAdapter: MouseEventAdapter {
 
     public func handleLeftButton(pressed: Bool) -> Bool {
         // Consume the binding click so it cannot also create a second control.
-        if pressed, editor.pendingInput != nil, !editor.choosingJoystick { capturingLeftClick = true }
+        if pressed, editor.pendingInput != nil, !editor.choosingJoystick,
+           let view = editor.view, let point = TouchscreenMouseEventAdapter.cursorPos() {
+            let onTools = view.chrome.frame.contains(point)
+            let onInspector = !view.inspector.isHidden && view.inspector.frame.contains(point)
+            capturingLeftClick = !onTools && !onInspector
+        }
         if capturingLeftClick {
             if pressed {
                 DispatchQueue.main.async { _ = editor.bindPendingInput(name: KeyCodeNames.leftMouseButton) }

@@ -14,7 +14,12 @@ extension EditorController {
                                            hold: view.chrome.layerHoldSwitch.isOn)
             } else {
                 var map = keymap.currentKeymap
-                if target == "cursor" { map.cursorToggleKeyCode = code } else { map.hudToggleKeyCode = code }
+                if target == "cursor" {
+                    map.cursorToggleKeyCode = code
+                    map.cursorShortcutCustomized = true
+                } else {
+                    map.hudToggleKeyCode = code
+                }
                 keymap.currentKeymap = map
             }
             captureShortcut = nil
@@ -174,11 +179,6 @@ extension EditorController {
     func bindPendingInput(code: Int) -> Bool {
         guard let pending = pendingInput else { return false }
         guard !choosingJoystick else { return true }
-        if code == GCKeyCode.escape.rawValue {
-            focusedControl = pending
-            removeControl()
-            return true
-        }
         guard code == GCKeyCode.keyW.rawValue else {
             pending.setKey(code: code)
             finishInputCapture()

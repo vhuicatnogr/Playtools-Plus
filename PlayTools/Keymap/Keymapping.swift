@@ -128,6 +128,7 @@ final class Keymapping {
                 }
                 // Profile settings are shared across all layers.
                 profile.cursorToggleKeyCode = newValue.cursorToggleKeyCode
+                profile.cursorShortcutCustomized = newValue.cursorShortcutCustomized
                 profile.hudToggleKeyCode = newValue.hudToggleKeyCode
                 profile.referenceAspectRatio = newValue.referenceAspectRatio
                 profile.fitAspectRatio = newValue.fitAspectRatio
@@ -374,12 +375,14 @@ struct KeymappingData: Codable {
     var gestureModels: [GestureMapping] = []
     var layers: [InputLayer] = []
     var activeLayerID: String?
-    var cursorToggleKeyCode: Int? = 53
+    var cursorToggleKeyCode: Int? = 226
+    var cursorShortcutCustomized = false
     var hudToggleKeyCode: Int? = 67
     var referenceAspectRatio: CGFloat?
     var fitAspectRatio = false
     enum CodingKeys: String, CodingKey {
         case buttonModels, draggableButtonModels, joystickModel, mouseAreaModel, bundleIdentifier, version
+        case cursorShortcutCustomized
         case coordinateVersion, gestureModels, layers, activeLayerID, cursorToggleKeyCode, hudToggleKeyCode
         case referenceAspectRatio, fitAspectRatio, cursorToggleDisabled, hudToggleDisabled
     }
@@ -400,6 +403,7 @@ extension KeymappingData {
         try values.encode(fitAspectRatio, forKey: .fitAspectRatio)
         try values.encodeIfPresent(activeLayerID, forKey: .activeLayerID)
         try values.encodeIfPresent(referenceAspectRatio, forKey: .referenceAspectRatio)
+        try values.encode(cursorShortcutCustomized, forKey: .cursorShortcutCustomized)
         try values.encodeIfPresent(cursorToggleKeyCode, forKey: .cursorToggleKeyCode)
         try values.encodeIfPresent(hudToggleKeyCode, forKey: .hudToggleKeyCode)
         try values.encode(cursorToggleKeyCode == nil, forKey: .cursorToggleDisabled)
@@ -418,7 +422,10 @@ extension KeymappingData {
         gestureModels = try values.decodeIfPresent([GestureMapping].self, forKey: .gestureModels) ?? []
         layers = try values.decodeIfPresent([InputLayer].self, forKey: .layers) ?? []
         activeLayerID = try values.decodeIfPresent(String.self, forKey: .activeLayerID)
-        cursorToggleKeyCode = values.contains(.cursorToggleKeyCode) ? try values.decodeIfPresent(Int.self, forKey: .cursorToggleKeyCode) : 53
+        cursorToggleKeyCode = values.contains(.cursorToggleKeyCode) ? try values.decodeIfPresent(Int.self, forKey: .cursorToggleKeyCode) : 226
+        cursorShortcutCustomized = try values.decodeIfPresent(Bool.self, forKey: .cursorShortcutCustomized) ?? false
+        // Backtick was the former default. Switch existing profiles to Option once.
+        if cursorToggleKeyCode == 53 && !cursorShortcutCustomized { cursorToggleKeyCode = 226 }
         hudToggleKeyCode = values.contains(.hudToggleKeyCode) ? try values.decodeIfPresent(Int.self, forKey: .hudToggleKeyCode) : 67
         if try values.decodeIfPresent(Bool.self, forKey: .cursorToggleDisabled) == true { cursorToggleKeyCode = nil }
         if try values.decodeIfPresent(Bool.self, forKey: .hudToggleDisabled) == true { hudToggleKeyCode = nil }

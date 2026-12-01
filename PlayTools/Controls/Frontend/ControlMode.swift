@@ -101,7 +101,7 @@ public class ControlMode: Equatable {
                     ctrlModified: ctrlModified
                 )
             },
-            swapMode: ModeAutomaton.onOption
+            swapMode: { false }
         )
     }
 

@@ -91,6 +91,11 @@ final class AdvancedInputRuntime {
             let map = keymap.activeKeymap
             let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
             let hudKey = map.hudToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
+            if name == cursorKey, !(mode == .off),
+               ActionDispatcher.hasButtonBinding(for: name) {
+                if !isRepeat { _ = ActionDispatcher.dispatch(key: name, pressed: pressed) }
+                return true
+            }
             if name == cursorKey || name == hudKey {
                 if pressed {
                     if !isRepeat && pressedShortcuts.insert(name).inserted {

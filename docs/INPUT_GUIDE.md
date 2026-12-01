@@ -18,7 +18,7 @@ Select a layer in the floating tools window. A layer hotkey can either toggle th
 
 ## Buttons, joystick and camera
 
-Click empty canvas space to create a button immediately, then press its input. W offers a WASD joystick or a simple W button. Rapid movement of at least 90 points within 0.3 seconds while awaiting input converts the provisional button to a mouse-look area. Escape cancels it. The palette in the movable tools window also provides buttons, WASD joysticks, mouse-look areas, swipes, pinch gestures and tap chains. Double-click a control to open its movable settings window and edit its normalized position, size and supported options. Close it with Done. Drag controls on the canvas, resize with the handles, enable the alignment grid and snapping, or use the arrow keys for fine adjustment. Text fields retain normal keyboard entry while focused.
+Click empty canvas space to create a button immediately, then press its input. W offers a WASD joystick or a simple W button. Rapid movement of at least 90 points within 0.3 seconds while awaiting input converts the provisional button to a mouse-look area. The floating tools panel has a **Cancel** button. Escape, backtick, Fn, Control, and Option can be mapped. A mapped key takes priority over the cursor shortcut during gameplay. The palette in the movable tools window also provides buttons, WASD joysticks, mouse-look areas, swipes, pinch gestures and tap chains. Double-click a control to open its movable settings window and edit its normalized position, size and supported options. Close it with Done. Drag controls on the canvas, resize with the handles, enable the alignment grid and snapping, or use the arrow keys for fine adjustment. Text fields retain normal keyboard entry while focused.
 
 Button trigger modes include Hold, Tap and Toggle. Compound sequences use a gesture mapping. Joystick options include deadzone, linear or exponential response, walk radius, sprint threshold and sprint key. Keyboard diagonals are normalized to avoid a faster diagonal; the default sprint modifier is left Shift. Mouse-look options provide separate X/Y sensitivity, acceleration and an edge margin for lifting and re-centering the virtual drag before reaching the content boundary.
 
@@ -26,7 +26,7 @@ A Layer Switcher palette item creates a positioned control, bound to F6 by defau
 
 Mouse-look defaults to no deadzone so small relative movements are preserved; joystick defaults retain a radial deadzone.
 
-The default cursor toggle is the backtick key. It switches between relative camera input and normal pointer clicking/scrolling. The default gameplay HUD shortcut is F10, cycling full hints, minimal badges and hidden. Both key assignments can be changed in the profile settings.
+Left Option is the default cursor shortcut. To change it for the current profile, click **Cursor hotkey** in the floating tools panel and press the desired key. It switches between relative camera input and normal pointer clicking/scrolling. The default gameplay HUD shortcut is F10, cycling full hints, minimal badges and hidden. Both key assignments can be changed in the profile settings.
 
 ## Gestures and testing
 
