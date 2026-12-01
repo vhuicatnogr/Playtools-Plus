@@ -44,6 +44,7 @@ class ButtonAction: Action {
     var id: Int?
     var pressed = false
     private var tapSerial: UInt64 = 0
+    private var activePoint: CGPoint?
     var point: CGPoint { CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY) }
 
     init(data: Button) {
@@ -74,7 +75,27 @@ class ButtonAction: Action {
         }
     }
     func emit(_ phase: UITouch.Phase) {
-        Toucher.touchcam(point: point, phase: phase, tid: &id, actionName: "Button", keyName: keyName)
+        if phase == .began {
+            activePoint = options.tapJitter ? randomPointInButton() : point
+        }
+        Toucher.touchcam(point: activePoint ?? point, phase: phase, tid: &id,
+                         actionName: "Button", keyName: keyName)
+        if phase == .ended || phase == .cancelled { activePoint = nil }
+    }
+
+    private func randomPointInButton() -> CGPoint {
+        let center = point
+        let radius = max(12, transform.size.absoluteSize) / 2
+        let playable = screen.contentRect
+        // Reject points outside the playable area to keep edge buttons inside the game.
+        for _ in 0..<32 {
+            let x = CGFloat.random(in: -1...1)
+            let y = CGFloat.random(in: -1...1)
+            guard x * x + y * y <= 1 else { continue }
+            let candidate = CGPoint(x: center.x + x * radius, y: center.y + y * radius)
+            if playable.contains(candidate) { return candidate }
+        }
+        return center
     }
     func invalidate() {
         tapSerial &+= 1

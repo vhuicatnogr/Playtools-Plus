@@ -85,6 +85,14 @@ final class EditorInspector: UIVisualEffectView {
                 selected.editableOptions = updated
             }
         }
+        if selected is ButtonModel && !options.layerSwitcher {
+            addLabel("Tap location")
+            segment(["Center", "Jitter"], selected: options.tapJitter ? 1 : 0) { index in
+                var updated = selected.editableOptions
+                updated.tapJitter = index == 1
+                selected.editableOptions = updated
+            }
+        }
         if selected is JoystickModel || selected is MouseAreaModel {
             let graph = EditorResponseCurveView()
             graph.control = selected

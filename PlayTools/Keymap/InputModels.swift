@@ -9,6 +9,7 @@ enum GestureEasing: String, Codable, CaseIterable { case linear, easeInOut, ease
 
 struct InputOptions: Codable {
     var triggerMode: TriggerMode = .hold
+    var tapJitter = false
     var sensitivityX: CGFloat = 1
     var sensitivityY: CGFloat = 1
     var acceleration: CGFloat = 0
@@ -25,7 +26,7 @@ struct InputOptions: Codable {
     enum CodingKeys: String, CodingKey {
         case triggerMode, sensitivityX, sensitivityY, acceleration, deadzone
         case responseCurve, responseExponent, walkRadius, sprintThreshold, sprintKey, recenterMargin
-        case layerSwitcher, layerTargetID
+        case layerSwitcher, layerTargetID, tapJitter
     }
 }
 
@@ -34,6 +35,7 @@ extension InputOptions {
         self.init()
         let values = try decoder.container(keyedBy: CodingKeys.self)
         triggerMode = try values.decodeIfPresent(TriggerMode.self, forKey: .triggerMode) ?? .hold
+        tapJitter = try values.decodeIfPresent(Bool.self, forKey: .tapJitter) ?? false
         sensitivityX = try values.decodeIfPresent(CGFloat.self, forKey: .sensitivityX) ?? 1
         sensitivityY = try values.decodeIfPresent(CGFloat.self, forKey: .sensitivityY) ?? 1
         acceleration = try values.decodeIfPresent(CGFloat.self, forKey: .acceleration) ?? 0

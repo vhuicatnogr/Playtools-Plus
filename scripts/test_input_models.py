@@ -134,6 +134,10 @@ do {
     let sparseLayer = try decode(InputLayer.self, ["name": "Menu"])
     try expect(sparseLayer.buttonModels.isEmpty && sparseLayer.gestureModels.isEmpty && !sparseLayer.holdModifier, "sparse layer decodes")
     let sparseOptions = try decode(InputOptions.self, [:])
+    try expect(!sparseOptions.tapJitter, "old button options keep centered taps")
+    let jitterOptions = try decode(InputOptions.self, ["tapJitter": true])
+    let savedJitter = try JSONDecoder().decode(InputOptions.self, from: JSONEncoder().encode(jitterOptions))
+    try expect(savedJitter.tapJitter, "enabled tap jitter survives a roundtrip")
     try expect(close(sparseOptions.sensitivityX, 1) && close(sparseOptions.deadzone, 0.12), "sparse options default")
 
     try reject(NormalizedPoint.self, ["x": -0.1, "y": 0.5], "negative x rejected")
