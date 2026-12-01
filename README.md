@@ -1,8 +1,8 @@
-# PlayTools 2.0
+# PlayTools Plus
 
 **An enhanced PlayTools framework for PlayCover.**
 
-PlayTools 2.0 is a modified version of [PlayTools](https://github.com/PlayCover/PlayTools), designed to expand its input-mapping capabilities and improve the experience of running iOS games on macOS through [PlayCover](https://github.com/PlayCover/PlayCover).
+PlayTools Plus is a modified version of [PlayTools](https://github.com/PlayCover/PlayTools), designed to expand its input-mapping capabilities and improve the experience of running iOS games on macOS through [PlayCover](https://github.com/PlayCover/PlayCover).
 
 It introduces an expanded keymapping system with customizable controls, multiple profiles, context-sensitive layers, gesture support, and an improved in-game editor.
 
@@ -12,7 +12,7 @@ It introduces an expanded keymapping system with customizable controls, multiple
 
 ### Advanced Keymapping
 
-PlayTools 2.0 allows you to translate keyboard, mouse, trackpad, and controller inputs into touchscreen actions.
+PlayTools Plus allows you to translate keyboard, mouse, trackpad, and controller inputs into touchscreen actions.
 
 Supported controls include:
 
@@ -166,7 +166,7 @@ For build details, see [Building PlayTools](docs/BUILDING.md).
 
 ## Building from Source
 
-PlayTools 2.0 uses Xcode and Swift Package Manager.
+PlayTools Plus uses Xcode and Swift Package Manager.
 
 ### GitHub Actions
 
@@ -218,7 +218,7 @@ The default gameplay HUD shortcut is **F10**. The gameplay HUD has its own toggl
 
 ### Keymapping Profiles
 
-PlayTools 2.0 uses version 3 keymapping profiles.
+PlayTools Plus uses version 3 keymapping profiles.
 
 Control positions, sizes, and gesture coordinates use normalized values, allowing layouts to adapt to different screen and window dimensions.
 
@@ -245,12 +245,12 @@ Some functionality requires testing inside a running game on macOS. In particula
 
 **Original PlayTools**
 
-PlayTools 2.0 is based on the original PlayTools project developed for PlayCover.
+PlayTools Plus is based on the original PlayTools project developed for PlayCover.
 
 - [PlayCover](https://github.com/PlayCover/PlayCover)
 - [Original PlayTools](https://github.com/PlayCover/PlayTools)
 
-**PlayTools 2.0**
+**PlayTools Plus**
 
 Modified and maintained by [@vhuicatnogr](https://github.com/vhuicatnogr).
 
