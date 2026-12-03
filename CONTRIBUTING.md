@@ -1,4 +1,4 @@
-# Contributing to PlayTools 2.0
+# Contributing to PlayTools Plus
 
 Bug reports, feature ideas, translations, and code changes are welcome. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
