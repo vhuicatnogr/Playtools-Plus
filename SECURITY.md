@@ -2,7 +2,7 @@
 
 ## Scope
 
-This policy covers PlayTools 2.0. Include the framework build number or commit and your macOS and PlayCover versions, even if you're using an older build.
+This policy covers PlayTools Plus. Include the framework build number or commit and your macOS and PlayCover versions, even if you're using an older build.
 
 ## Report a vulnerability privately
 
