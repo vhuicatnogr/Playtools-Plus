@@ -248,7 +248,7 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
         scroll.alwaysBounceHorizontal = true
-        scroll.directionalLockEnabled = true
+        scroll.isDirectionalLockEnabled = true
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
