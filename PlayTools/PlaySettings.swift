@@ -43,6 +43,10 @@ let settings = PlaySettings.shared
 
     @objc lazy var resizableWindow = settingsData.resolution == 6 ? true : false
 
+    @objc var reportedMaximumFPS: Int {
+        settingsData.reportedMaximumFPS == 120 ? 120 : 0
+    }
+
     @objc lazy var deviceModel = settingsData.iosDeviceModel as NSString
 
     @objc lazy var oemID: NSString = {
@@ -113,6 +117,7 @@ struct AppSettingsData: Codable {
     var resolution = 2
     var aspectRatio = 1
     var displayRotation = 0
+    var reportedMaximumFPS: Int?
     var notch = false
     var bypass = false
     var discordActivity = DiscordActivity()

@@ -130,6 +130,10 @@ __attribute__((visibility("hidden")))
     return 0;
 }
 
+- (NSInteger) hook_maximumFramesPerSecond {
+    return [[PlaySettings shared] reportedMaximumFPS];
+}
+
 - (double) hook_nativeScale {
     return [[PlaySettings shared] customScaler];
 }
@@ -255,6 +259,11 @@ bool menuWasCreated = false;
 
 @implementation PTSwizzleLoader
 + (void)load {
+    if ([[PlaySettings shared] reportedMaximumFPS] == 120 &&
+        class_getInstanceMethod(UIScreen.class, @selector(maximumFramesPerSecond)) != NULL) {
+        [UIScreen.class swizzleInstanceMethod:@selector(maximumFramesPerSecond)
+                                   withMethod:@selector(hook_maximumFramesPerSecond)];
+    }
     // This might need refactor soon
     if(@available(iOS 16.3, *)) {
         if ([[PlaySettings shared] resizableWindow]) {
