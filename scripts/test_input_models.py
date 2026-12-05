@@ -70,7 +70,9 @@ enum Toucher {
         if phase == .ended || phase == .cancelled { active.remove(identifier); tid = nil }
     }
 }
-extension CGFloat { var absoluteSize: CGFloat { self * max(screen.contentRect.width, screen.contentRect.height) } }
+extension CGFloat {
+    var absoluteSize: CGFloat { self * Swift.max(screen.contentRect.width, screen.contentRect.height) }
+}
 '''
 
 HARNESS = r'''
