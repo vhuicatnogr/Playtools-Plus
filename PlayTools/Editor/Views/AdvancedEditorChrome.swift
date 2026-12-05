@@ -65,6 +65,7 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     private let search = UISearchTextField(frame: .zero)
     private let palette = UIStackView()
     private let rows = UIStackView()
+    private var toolbarWidths: [(control: UIView, constraint: NSLayoutConstraint)] = []
     private let sheen = CAGradientLayer()
     private var toggles: [String: UIButton] = [:]
     private var layerIDs: [String?] = [nil]
@@ -246,11 +247,22 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     }
     private func scroller(_ stack: UIStackView) -> UIScrollView {
         let scroll = UIScrollView()
-        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = true
+        scroll.indicatorStyle = .white
         scroll.alwaysBounceHorizontal = true
         scroll.isDirectionalLockEnabled = true
+        stack.axis = .horizontal
+        stack.distribution = .fill
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
+        // The scroll content grows with its controls, even when the panel is narrow.
+        for control in stack.arrangedSubviews where control !== search {
+            let width = control.widthAnchor.constraint(equalToConstant: toolbarWidth(for: control))
+            // UIStackView temporarily collapses hidden palette items with a required zero width.
+            width.priority = UILayoutPriority(999)
+            width.isActive = true
+            toolbarWidths.append((control, width))
+        }
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
@@ -258,6 +270,17 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
             stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)])
         return scroll
     }
+    private func toolbarWidth(for control: UIView) -> CGFloat {
+        if let button = control as? UIButton {
+            let title = button.title(for: .normal) ?? ""
+            let font = button.titleLabel?.font ?? .systemFont(ofSize: 11, weight: .semibold)
+            let textWidth = (title as NSString).size(withAttributes: [.font: font]).width
+            let insets = button.configuration?.contentInsets ?? .zero
+            return max(44, ceil(textWidth + insets.leading + insets.trailing))
+        }
+        return max(1, ceil(control.intrinsicContentSize.width))
+    }
+
     private func refreshToggleStates() {
         toggles["Grid"]?.isSelected = editor.view.gridEnabled
         toggles["Snap"]?.isSelected = editor.view.snapEnabled
@@ -293,6 +316,9 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
         layers.selectedSegmentIndex = layerIDs.firstIndex(where: { $0 == map.activeLayerID }) ?? 0
         layerHoldSwitch.isOn = map.layers.first { $0.id == map.activeLayerID }?.holdModifier ?? false
         layerHoldSwitch.isEnabled = map.activeLayerID != nil
+        for (control, width) in toolbarWidths {
+            width.constant = toolbarWidth(for: control)
+        }
         profileButton.accessibilityValue = editor.testMode ? "Test mode enabled: no game touches" : "Edit mode"
     }
     @objc private func selectLayer() {
