@@ -56,12 +56,19 @@ struct Joystick: BaseElement {
     var transform: KeyModelTransform
     var mode: JoystickMode?
     var options: InputOptions?
+
+    var keySummary: String {
+        [upKeyCode, leftKeyCode, downKeyCode, rightKeyCode]
+            .compactMap { KeyCodeNames.keyCodes[$0] }
+            .joined(separator: " ")
+    }
 }
 
 struct MouseArea: BaseElement {
     var keyName: String
     var transform: KeyModelTransform
     var options: InputOptions?
+    var activationKey: String?
     var resolvedOptions: InputOptions {
         if let options = options { return options }
         var defaults = InputOptions()
@@ -71,10 +78,12 @@ struct MouseArea: BaseElement {
     init(transform: KeyModelTransform) {
         self.transform = transform
         self.keyName = "Mouse"
+        self.activationKey = nil
     }
     init(keyName: String, transform: KeyModelTransform) {
         self.transform = transform
         self.keyName = keyName
+        self.activationKey = nil
     }
 }
 

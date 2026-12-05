@@ -21,7 +21,7 @@ Supported controls include:
 - **Mouse Look** – Control in-game cameras using mouse movement.
 - **Swipes** – Simulate touchscreen swipes with customizable paths.
 - **Pinch Gestures** – Simulate two-finger pinch and zoom gestures.
-- **Tap Chains** – Execute sequences of touchscreen taps with adjustable delays.
+- **Macro sequences** – Combine taps/holds, waits, swipes and pinches with per-step timing, easing, reordering, examples and finite or continuous repeats.
 - **Draggable Controls** – Position and configure controls directly over the game.
 
 ### Profiles and Context Layers
@@ -44,10 +44,10 @@ The editor provides a visual interface for creating and adjusting controls direc
 
 Features include:
 
-- Transparent editing overlay.
+- Glass-inspired translucent panels, soft highlights and clearer selected controls.
 - Drag-and-drop control positioning.
 - Resizable controls.
-- Alignment grid and snapping.
+- Alignment grid and snapping that releases naturally as you keep dragging.
 - Fine positioning with arrow keys.
 - Double-click any control to open its movable settings window.
 - Movable, foldable tools window for profiles, layers, imports and presets.

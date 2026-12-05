@@ -8,6 +8,7 @@
 import Foundation
 
 protocol ParentElement {
+    func childBindingDidChange()
     func unfocusChildren()
     var button: Element { get }
 }
@@ -17,7 +18,8 @@ class ChildButtonModel: ControlModel<Button> {
     init(data: Button, parent: ParentElement) {
         self.parent = parent
         super.init(data: data)
-        self.setKey(code: data.keyCode)
+        self.setKey(code: data.keyCode, name: data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
+            (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName))
         parent.button.addSubview(button)
     }
 
@@ -31,6 +33,7 @@ class ChildButtonModel: ControlModel<Button> {
         buttonData.keyName = name
         data = buttonData
         button.setTitle(data.keyName, for: UIControl.State.normal)
+        parent.childBindingDidChange()
     }
 
     override func move(deltaY: CGFloat, deltaX: CGFloat) {

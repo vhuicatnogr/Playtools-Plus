@@ -26,11 +26,30 @@ A Layer Switcher palette item creates a positioned control, bound to F6 by defau
 
 Mouse-look defaults to no deadzone so small relative movements are preserved; joystick defaults retain a radial deadzone.
 
+To require a key while aiming, double-click a Mouse-Look Aim control, choose **Bind an activation key…**, and press a key such as Z. The editor displays **Mouse · Z** and gameplay hints display **Aim · Z**. Hold Z while moving the mouse; releasing Z ends its simulated touches. Choose **Use mouse without an activation key** to restore always-on camera input. Controller thumbstick camera bindings remain separate and keep their source name.
+
+To change a keyboard joystick, click one of its four small direction buttons and press the replacement key. The summary follows the configured Up, Left, Down, Right keys, including repeated bindings such as **A A S D**. The same summary is used after saving with Command-K.
+
+Grid and guide snapping captures each axis within 3 points and releases it after 7 points of raw pointer movement. Small movements accumulate while snapped, so continue dragging to pull a control away. Turn **Snap** off for unrestricted placement; the arrow keys still move a selected control by one physical pixel.
+
 Left Option is the default cursor shortcut. To change it for the current profile, click **Cursor hotkey** in the floating tools panel and press the desired key. It switches between relative camera input and normal pointer clicking/scrolling. The default gameplay HUD shortcut is F10, cycling full hints, minimal badges and hidden. Both key assignments can be changed in the profile settings.
 
 ## Gestures and testing
 
-Swipe mappings define a start coordinate, endpoint, optional quadratic arc control point, duration and easing. Pinch mappings move two touches in opposite directions around the target coordinate. Tap chains store individual coordinates and millisecond delays, with at most 128 steps per chain. Timed work is cancelled when its action is invalidated, so a delayed step cannot restart a touch after focus loss or a layer change.
+Swipe mappings define a start coordinate, endpoint, optional quadratic arc control point, duration and easing. Pinch mappings move two touches in opposite directions around the target coordinate. Timed work is cancelled when its action is invalidated, so a delayed step cannot restart a touch after focus loss or a layer change.
+
+### Build a macro sequence
+
+A macro runs an ordered list of touch actions from one binding. Existing tap chains still load. To create a more detailed sequence:
+
+1. Add **Macro sequence** from the palette and assign its key by selecting the control and pressing the key.
+2. Double-click the control to open its inspector. Start with **Start from an example…** if useful: Double tap; Tap → wait → swipe; or Pinch out → wait → pinch in.
+3. Click a numbered step to expand it. Choose **Tap / Hold**, **Wait**, **Swipe**, or **Pinch**. **Delay before this step** pauses before that action. **Finger-down time** determines how long a tap stays pressed, so a longer value creates a hold. **Wait** keeps all fingers up. Swipes move between Start and End coordinates; pinches change the distance between two fingers around Center.
+4. Use **+ Add a step** to append an action. Use the up/down arrows to reorder it, **Copy** to duplicate it, or **Delete** to remove it. A sequence retains at least one step. There can be up to 128 steps; delays and durations are entered in milliseconds, up to 60,000 per value.
+5. Choose **Run once** to finish the sequence after one key press, **Hold key** to cancel immediately when the key is released, or **Toggle** to stop a running sequence with another key press. **Counted repeats** runs 1–64 cycles. **Continuous** repeats until Hold is released or Toggle is pressed again.
+6. Choose **Preview selected** to inspect the full sequence without sending touches to the game. Previews use the finite repeat count even when Continuous is selected. Save with Command-K, then try the binding in a safe game menu.
+
+For example, a Tap / Hold at X=0.5, Y=0.5 with 80 ms finger-down time, a 350 ms Wait, and a 300 ms Swipe from (0.5, 0.5) to (0.7, 0.5) presses the center, pauses, then drags right. Steps run sequentially; each touch ends before the next step begins. A pinch uses two simultaneous fingers within its step.
 
 Use the editor's test/preview controls to inspect touch trajectories and vectors. Editor preview is visual and must not send touches to a live game. Gameplay touch feedback and profile hints are displayed by a separate pass-through HUD. Window focus loss, minimization, backgrounding, editor transitions and disabling keymapping release active touches.
 

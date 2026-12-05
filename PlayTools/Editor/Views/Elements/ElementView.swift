@@ -6,8 +6,12 @@
 //
 
 import Foundation
+import UIKit
+import QuartzCore
 class Element: UIButton {
     weak var model: ControlElement?
+    private let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+    private let sheen = CAGradientLayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -15,7 +19,24 @@ class Element: UIButton {
     }
 
     func commonInit() {
-        backgroundColor = UIColor.gray.withAlphaComponent(0.8)
+        backgroundColor = .clear
+        glass.isUserInteractionEnabled = false
+        glass.clipsToBounds = true
+        insertSubview(glass, at: 0)
+        sheen.colors = [UIColor.white.withAlphaComponent(0.23).cgColor, EditorGlassStyle.accent.withAlphaComponent(0.045).cgColor, UIColor.white.withAlphaComponent(0.015).cgColor]
+        sheen.locations = [0, 0.48, 1]
+        sheen.startPoint = CGPoint(x: 0.1, y: 0)
+        sheen.endPoint = CGPoint(x: 0.9, y: 1)
+        glass.contentView.layer.addSublayer(sheen)
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 0.8
+        layer.borderColor = UIColor.white.withAlphaComponent(0.40).cgColor
+        setTitleColor(EditorGlassStyle.text, for: .normal)
+        titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
+        titleLabel?.layer.shadowColor = UIColor.black.cgColor
+        titleLabel?.layer.shadowOpacity = 0.8
+        titleLabel?.layer.shadowRadius = 3
+        titleLabel?.layer.shadowOffset = CGSize(width: 0, height: 1)
         addTarget(editor.view, action: #selector(editor.view.pressed(sender:)), for: .touchUpInside)
         let recognizer = UIPanGestureRecognizer(target: editor.view, action: #selector(editor.view.dragged(_:)))
         addGestureRecognizer(recognizer)
@@ -24,7 +45,7 @@ class Element: UIButton {
         addGestureRecognizer(doubleTap)
         isUserInteractionEnabled = true
         clipsToBounds = true
-        titleLabel?.minimumScaleFactor = 0.01
+        titleLabel?.minimumScaleFactor = 0.5
         titleLabel?.numberOfLines = 2
         titleLabel?.adjustsFontSizeToFitWidth = true
         titleLabel?.textAlignment = .center
@@ -37,8 +58,21 @@ class Element: UIButton {
         commonInit()
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        glass.frame = bounds
+        glass.layer.cornerRadius = layer.cornerRadius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        sheen.frame = glass.bounds
+        CATransaction.commit()
+    }
+
     func update() {
         layer.cornerRadius = 0.5 * bounds.size.width
+        glass.frame = bounds
+        glass.layer.cornerRadius = layer.cornerRadius
+        setNeedsLayout()
     }
 
     func setCenterXY(newX: CGFloat, newY: CGFloat) {
@@ -54,15 +88,13 @@ class Element: UIButton {
     }
 
     func focus(_ focus: Bool) {
-        if focus {
-            layer.borderWidth = 3
-            layer.borderColor = UIColor.systemPink.cgColor
-            setNeedsDisplay()
-        } else {
-            layer.borderWidth = 0
-            setNeedsDisplay()
-        }
+        layer.borderWidth = focus ? 2 : 0.8
+        layer.borderColor = (focus ? EditorGlassStyle.accent : UIColor.white.withAlphaComponent(0.40)).cgColor
+        glass.contentView.backgroundColor = focus ? EditorGlassStyle.accent.withAlphaComponent(0.12) : .clear
+        setTitleColor(focus ? .white : EditorGlassStyle.text, for: .normal)
+        setNeedsDisplay()
     }
+
 }
 
 extension UIView {

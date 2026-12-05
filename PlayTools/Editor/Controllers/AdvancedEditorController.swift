@@ -8,6 +8,17 @@ extension EditorController {
     }
     func handleEditorKey(_ code: Int) {
         if let target = captureShortcut {
+            if target == "mouseActivation" {
+                if let mouse = selectedEditingControl as? MouseAreaModel {
+                    mouse.setKey(code: code)
+                    saveButtons()
+                    scheduleTestRefresh()
+                }
+                captureShortcut = nil
+                view.refreshChrome()
+                view.refreshSelection()
+                return
+            }
             saveButtons()
             if target == "layer" {
                 keymap.updateLayerShortcut(id: keymap.currentKeymap.activeLayerID, hotkey: code,
@@ -106,7 +117,8 @@ final class GestureElementModel: ControlModel<GestureMapping> {
         updateTitle()
     }
     func updateTitle() {
-        button.setTitle("\(data.keyName)\n\(data.kind.rawValue)", for: .normal)
+        let name = data.kind == .tapChain ? "Macro · \(data.resolvedMacroSteps.count) steps" : data.kind == .swipe ? "Swipe" : "Pinch"
+        button.setTitle("\(data.keyName)\n\(name)", for: .normal)
     }
 }
 

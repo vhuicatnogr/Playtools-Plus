@@ -167,12 +167,17 @@ final class GestureAction: Action {
     private var timer: DispatchSourceTimer?
     private var ids: [Int?] = [nil, nil]
     private var positions = [CGPoint.zero, CGPoint.zero]
-    private var started: CFTimeInterval = 0
     private var generation: UInt64 = 0
+    private var runSerial: UInt64 = 0
     private var pressed = false
-    private var sequenceIndex = 0
-    private var nextTapTime: CFTimeInterval = 0
-    private var tapEndTime: CFTimeInterval?
+    private var steps: [MacroStep] = []
+    private var stepIndex = 0
+    private var completedCycles = 0
+    private var stepStarted: CFTimeInterval?
+    private var stepReadyAt: CFTimeInterval = 0
+
+    private var triggerMode: TriggerMode { data.resolvedOptions.triggerMode }
+
     init(data: GestureMapping, register: Bool = true, preview: Bool = false) {
         self.data = data
         self.preview = preview
@@ -182,94 +187,132 @@ final class GestureAction: Action {
             ActionDispatcher.register(key: key, handler: update)
         }
     }
-    deinit { timer?.setEventHandler {}; timer?.cancel() }
+    deinit {
+        timer?.setEventHandler {}
+        timer?.cancel()
+    }
     func update(pressed: Bool) {
         guard self.pressed != pressed else { return }
         self.pressed = pressed
         if pressed {
             if timer != nil {
-                if data.options?.triggerMode == .toggle { invalidate(); return }
+                if triggerMode == .toggle { invalidate() }
                 return
             }
             start()
-        } else if data.options?.triggerMode == .hold { invalidate() }
+        } else if triggerMode == .hold {
+            invalidate()
+        }
     }
     private func start() {
+        runSerial &+= 1
+        let serial = runSerial
         generation = InputRuntimeState.generation
-        started = CACurrentMediaTime()
-        sequenceIndex = 0
-        nextTapTime = 0
-        tapEndTime = nil
-        if data.kind != .tapChain {
-            let origin = CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY)
-            positions[0] = origin
-            if data.kind == .pinch {
-                let radius = data.pinchStartRadius.absoluteSize
-                positions[0].x -= radius
-                positions[1] = CGPoint(x: origin.x + radius, y: origin.y)
-                emit(index: 1, phase: .began)
-            }
-            emit(index: 0, phase: .began)
+        completedCycles = 0
+        stepIndex = 0
+        stepStarted = nil
+        if data.kind == .tapChain {
+            steps = data.resolvedMacroSteps
+        } else {
+            let kind: MacroStepKind = data.kind == .pinch ? .pinch : .swipe
+            steps = [MacroStep(kind: kind,
+                point: NormalizedPoint(x: data.transform.xCoord, y: data.transform.yCoord),
+                endPoint: data.endPoint, durationMS: data.durationMS, easing: data.easing,
+                pinchStartRadius: data.pinchStartRadius, pinchEndRadius: data.pinchEndRadius)]
         }
+        guard !steps.isEmpty, steps.count <= 128, steps.allSatisfy({ $0.isValid }) else { return }
+        stepReadyAt = CACurrentMediaTime() + Double(steps[0].delayMS) / 1000
         let source = DispatchSource.makeTimerSource(queue: PlayInput.touchQueue)
         source.schedule(deadline: .now() + .milliseconds(8), repeating: .milliseconds(8),
                         leeway: .milliseconds(1))
-        source.setEventHandler { [weak self] in self?.tick() }
+        source.setEventHandler { [weak self] in
+            guard let self = self, self.runSerial == serial else { return }
+            self.tick()
+        }
         timer = source
         source.resume()
     }
     private func tick() {
-        guard generation == InputRuntimeState.generation, InputRuntimeState.acceptsInput else {
+        guard timer != nil, generation == InputRuntimeState.generation, InputRuntimeState.acceptsInput,
+              steps.indices.contains(stepIndex) else {
             invalidate()
             return
         }
-        let elapsed = CACurrentMediaTime() - started
-        if data.kind == .tapChain { tickTapChain(elapsed); return }
-        let raw = min(1, elapsed / max(0.016, Double(data.durationMS) / 1000))
-        let progress: CGFloat
-        switch data.easing {
-        case .linear: progress = CGFloat(raw)
-        case .easeInOut: progress = CGFloat(raw * raw * (3 - 2 * raw))
-        case .easeOut: progress = CGFloat(1 - pow(1 - raw, 3))
+        let now = CACurrentMediaTime()
+        let step = steps[stepIndex]
+        if stepStarted == nil {
+            guard now >= stepReadyAt else { return }
+            stepStarted = now
+            begin(step)
         }
-        let origin = CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY)
-        if data.kind == .swipe {
-            let end = data.endPoint.cgPoint
-            let control = data.controlPoint?.cgPoint ?? CGPoint(x: (origin.x + end.x) / 2,
-                                                                y: (origin.y + end.y) / 2)
-            let remaining = 1 - progress
-            positions[0] = CGPoint(x: remaining * remaining * origin.x +
-                2 * remaining * progress * control.x + progress * progress * end.x,
-                y: remaining * remaining * origin.y + 2 * remaining * progress * control.y +
-                progress * progress * end.y)
-        } else {
-            let radius = (data.pinchStartRadius +
-                (data.pinchEndRadius - data.pinchStartRadius) * progress).absoluteSize
+        guard let started = stepStarted else { return }
+        let duration = Double(max(0, step.durationMS)) / 1000
+        let raw = duration == 0 ? 1 : min(1, (now - started) / duration)
+        let progress = eased(raw, curve: step.easing)
+        let origin = step.point.cgPoint
+        switch step.kind {
+        case .tap, .wait:
+            break
+        case .swipe:
+            let end = (step.endPoint ?? step.point).cgPoint
+            if data.kind == .swipe, let control = data.controlPoint?.cgPoint {
+                let remaining = 1 - progress
+                positions[0] = CGPoint(x: remaining * remaining * origin.x +
+                    2 * remaining * progress * control.x + progress * progress * end.x,
+                    y: remaining * remaining * origin.y + 2 * remaining * progress * control.y +
+                    progress * progress * end.y)
+            } else {
+                positions[0] = CGPoint(x: origin.x + (end.x - origin.x) * progress,
+                                       y: origin.y + (end.y - origin.y) * progress)
+            }
+            if raw > 0 { emit(index: 0, phase: .moved) }
+        case .pinch:
+            let radius = (step.pinchStartRadius +
+                (step.pinchEndRadius - step.pinchStartRadius) * progress).absoluteSize
             positions[0] = CGPoint(x: origin.x - radius, y: origin.y)
             positions[1] = CGPoint(x: origin.x + radius, y: origin.y)
-            emit(index: 1, phase: .moved)
+            if raw > 0 {
+                emit(index: 0, phase: .moved)
+                emit(index: 1, phase: .moved)
+            }
         }
-        emit(index: 0, phase: .moved)
-        if raw >= 1 { finish() }
+        if raw >= 1 { advance(at: now) }
     }
-    private func tickTapChain(_ elapsed: CFTimeInterval) {
-        let steps = data.tapSteps.isEmpty ? [TapStep(point:
-            NormalizedPoint(x: data.transform.xCoord, y: data.transform.yCoord), delayMS: 0)] : data.tapSteps
-        if let end = tapEndTime {
-            guard elapsed >= end else { return }
-            emit(index: 0, phase: .ended)
-            tapEndTime = nil
-            sequenceIndex += 1
-            if sequenceIndex >= steps.count { finish(); return }
-            nextTapTime = elapsed + Double(max(0, steps[sequenceIndex].delayMS)) / 1000
+    private func begin(_ step: MacroStep) {
+        let origin = step.point.cgPoint
+        positions[0] = origin
+        switch step.kind {
+        case .wait:
+            return
+        case .tap, .swipe:
+            emit(index: 0, phase: .began)
+        case .pinch:
+            let radius = step.pinchStartRadius.absoluteSize
+            positions[0] = CGPoint(x: origin.x - radius, y: origin.y)
+            positions[1] = CGPoint(x: origin.x + radius, y: origin.y)
+            emit(index: 0, phase: .began)
+            emit(index: 1, phase: .began)
         }
-        if sequenceIndex == 0 && nextTapTime == 0 {
-            nextTapTime = Double(max(0, steps[0].delayMS)) / 1000
+    }
+    private func advance(at now: CFTimeInterval) {
+        endTouches(phase: .ended)
+        stepStarted = nil
+        stepIndex += 1
+        if stepIndex == steps.count {
+            completedCycles += 1
+            guard MacroPlaybackPolicy.shouldRepeat(completedCycles: completedCycles,
+                repeatCount: data.repeatCount, loops: data.loops, triggerMode: triggerMode,
+                pressed: pressed, preview: preview) else { finish(); return }
+            stepIndex = 0
         }
-        guard elapsed >= nextTapTime else { return }
-        positions[0] = steps[sequenceIndex].point.cgPoint
-        emit(index: 0, phase: .began)
-        tapEndTime = elapsed + 0.04
+        stepReadyAt = now + Double(steps[stepIndex].delayMS) / 1000
+    }
+    private func eased(_ raw: Double, curve: GestureEasing) -> CGFloat {
+        switch curve {
+        case .linear: return CGFloat(raw)
+        case .easeInOut: return CGFloat(raw * raw * (3 - 2 * raw))
+        case .easeOut: return CGFloat(1 - pow(1 - raw, 3))
+        }
     }
     private func emit(index: Int, phase: UITouch.Phase) {
         let rect = screen.contentRect.insetBy(dx: 1, dy: 1)
@@ -281,17 +324,24 @@ final class GestureAction: Action {
                          actionName: "Gesture", keyName: data.keyName)
         Toucher.simulationOnly = previous
     }
+    private func endTouches(phase: UITouch.Phase) {
+        for index in ids.indices where ids[index] != nil { emit(index: index, phase: phase) }
+    }
     private func finish() {
-        for index in ids.indices where ids[index] != nil { emit(index: index, phase: .ended) }
+        runSerial &+= 1
+        endTouches(phase: .ended)
         timer?.setEventHandler {}
         timer?.cancel()
         timer = nil
+        stepStarted = nil
     }
     func invalidate() {
-        for index in ids.indices where ids[index] != nil { emit(index: index, phase: .cancelled) }
+        runSerial &+= 1
+        endTouches(phase: .cancelled)
         timer?.setEventHandler {}
         timer?.cancel()
         timer = nil
+        stepStarted = nil
         pressed = false
     }
 }
@@ -330,11 +380,20 @@ private final class GameplayInputHUD: UIView {
             (label as NSString).draw(at: CGPoint(x: badgeRect.minX + 5, y: badgeRect.minY + 2),
                                     withAttributes: attributes)
         }
-        for button in map.buttonModels { badge(button.keyName, button.transform) }
-        for button in map.draggableButtonModels { badge(button.keyName, button.transform) }
-        for joystick in map.joystickModel { badge(joystick.keyName == "Keyboard" ? "WASD" : joystick.keyName,
-                                                joystick.transform) }
-        for mouse in map.mouseAreaModel where hintMode == 0 { badge("Aim", mouse.transform) }
+        func bindingName(_ button: Button) -> String {
+            button.keyCode == KeyCodeNames.defaultCode ? button.keyName :
+                (KeyCodeNames.keyCodes[button.keyCode] ?? button.keyName)
+        }
+        for button in map.buttonModels { badge(bindingName(button), button.transform) }
+        for button in map.draggableButtonModels { badge("Drag · " + bindingName(button), button.transform) }
+        for joystick in map.joystickModel {
+            let name = JoystickModel.isAnalog(joystick) ? joystick.keyName : joystick.keySummary
+            badge(name, joystick.transform)
+        }
+        for mouse in map.mouseAreaModel where hintMode == 0 {
+            let activation = mouse.activationKey.flatMap { $0.isEmpty ? nil : $0 }
+            badge(activation.map { "Aim · " + $0 } ?? "Aim", mouse.transform)
+        }
         for gesture in map.gestureModels { badge(gesture.keyName, gesture.transform) }
         guard hintMode == 0 else { return }
         context.setStrokeColor(UIColor.systemTeal.withAlphaComponent(0.8).cgColor)

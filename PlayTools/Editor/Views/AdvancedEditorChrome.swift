@@ -1,7 +1,57 @@
 import UIKit
 import UniformTypeIdentifiers
+import QuartzCore
 
-final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDocumentPickerDelegate, UIDragInteractionDelegate {
+enum EditorGlassStyle {
+    static let accent = UIColor(red: 0.35, green: 0.88, blue: 1, alpha: 1)
+    static let secondary = UIColor(red: 0.70, green: 0.63, blue: 1, alpha: 1)
+    static let text = UIColor(white: 0.98, alpha: 1)
+    static let mutedText = UIColor(white: 0.82, alpha: 0.85)
+
+    static func configurePanel(_ panel: UIVisualEffectView, radius: CGFloat = 22) {
+        panel.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        panel.backgroundColor = UIColor(red: 0.06, green: 0.09, blue: 0.15, alpha: 0.25)
+        panel.layer.cornerRadius = radius
+        panel.layer.cornerCurve = .continuous
+        panel.layer.borderWidth = 0.75
+        panel.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+        panel.clipsToBounds = true
+    }
+
+    static func styleButton(_ button: UIButton, prominent: Bool = false) {
+        var configuration = UIButton.Configuration.tinted()
+        configuration.baseForegroundColor = prominent ? accent : text
+        configuration.baseBackgroundColor = (prominent ? accent : UIColor.white).withAlphaComponent(prominent ? 0.16 : 0.07)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var attributes = incoming
+            attributes.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+            return attributes
+        }
+        configuration.background.cornerRadius = 10
+        configuration.background.strokeWidth = 0.5
+        configuration.background.strokeColor = UIColor.white.withAlphaComponent(0.14)
+        button.configuration = configuration
+        button.titleLabel?.font = .systemFont(ofSize: 11, weight: .semibold)
+        button.configurationUpdateHandler = { control in
+            guard var current = control.configuration else { return }
+            let active = control.isSelected || control.isHighlighted
+            if control.isEnabled {
+                current.baseForegroundColor = active ? accent : (prominent ? accent : text)
+                current.baseBackgroundColor = active ? accent.withAlphaComponent(0.22) :
+                    (prominent ? accent : UIColor.white).withAlphaComponent(prominent ? 0.16 : 0.07)
+                current.background.strokeColor = active ? accent.withAlphaComponent(0.55) : UIColor.white.withAlphaComponent(0.14)
+            } else {
+                current.baseForegroundColor = mutedText.withAlphaComponent(0.35)
+                current.baseBackgroundColor = UIColor.white.withAlphaComponent(0.025)
+                current.background.strokeColor = UIColor.white.withAlphaComponent(0.06)
+            }
+            control.configuration = current
+        }
+    }
+}
+
+final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, UIDragInteractionDelegate {
     let layerHoldSwitch = UISwitch()
     private let titleBar = UILabel()
     private let captureLabel = UILabel()
@@ -12,35 +62,51 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
     private weak var testButton: UIButton?
     private weak var cursorShortcutButton: UIButton?
     private let layers = UISegmentedControl(items: ["Default"])
-    private let search = UISearchBar()
+    private let search = UISearchTextField(frame: .zero)
     private let palette = UIStackView()
     private let rows = UIStackView()
+    private let sheen = CAGradientLayer()
+    private var toggles: [String: UIButton] = [:]
     private var layerIDs: [String?] = [nil]
     private var primitiveButtons: [UIButton] = []
     private var pendingPicker = ""
     private var collapsed = false
-    private let primitiveNames = ["Tap Button", "WASD Joystick", "Mouse-Look Aim", "Swipe Arc", "Pinch Zoom", "Macro Chain", "Layer Switcher"]
+    private let primitiveNames = ["Tap Button", "WASD Joystick", "Mouse-Look Aim", "Swipe Arc", "Pinch Zoom", "Macro sequence", "Layer Switcher"]
     init() {
         super.init(effect: UIBlurEffect(style: .systemThinMaterialDark))
-        layer.cornerRadius = 12
-        clipsToBounds = true
+        EditorGlassStyle.configurePanel(self)
+        sheen.colors = [UIColor.white.withAlphaComponent(0.12).cgColor, EditorGlassStyle.secondary.withAlphaComponent(0.035).cgColor, UIColor.clear.cgColor]
+        sheen.locations = [0, 0.45, 1]
+        sheen.startPoint = CGPoint(x: 0, y: 0)
+        sheen.endPoint = CGPoint(x: 0.9, y: 1)
+        contentView.layer.insertSublayer(sheen, at: 0)
         rows.axis = .vertical
         rows.distribution = .fillEqually
-        rows.spacing = 2
+        rows.spacing = 7
         contentView.addSubview(rows)
-        titleBar.text = "PlayTools tools · drag to move · double-click to fold"
-        titleBar.textColor = .white
-        titleBar.font = .systemFont(ofSize: 12, weight: .semibold)
+        titleBar.text = "PLAYTOOLS  /  INPUT STUDIO     ·     Drag to move · Double-click to fold"
+        titleBar.textColor = EditorGlassStyle.text
+        titleBar.font = .systemFont(ofSize: 11, weight: .bold)
         titleBar.isUserInteractionEnabled = true
+        titleBar.accessibilityLabel = "PlayTools Input Studio"
+        titleBar.accessibilityHint = "Drag to reposition. Double-click to collapse or expand."
+        titleBar.lineBreakMode = .byTruncatingTail
         titleBar.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
         let fold = UITapGestureRecognizer(target: self, action: #selector(foldPanel))
         fold.numberOfTapsRequired = 2
         titleBar.addGestureRecognizer(fold)
         contentView.addSubview(titleBar)
-        captureLabel.font = .systemFont(ofSize: 11)
-        captureLabel.textColor = .systemYellow
+        captureLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        captureLabel.textColor = EditorGlassStyle.mutedText
         contentView.addSubview(captureLabel)
         cancelBinding.setTitle("Cancel", for: .normal)
+        EditorGlassStyle.styleButton(cancelBinding)
+        EditorGlassStyle.styleButton(profileButton, prominent: true)
+        layers.selectedSegmentTintColor = EditorGlassStyle.accent.withAlphaComponent(0.24)
+        layers.backgroundColor = UIColor.white.withAlphaComponent(0.045)
+        layers.setTitleTextAttributes([.foregroundColor: EditorGlassStyle.mutedText, .font: UIFont.systemFont(ofSize: 11, weight: .medium)], for: .normal)
+        layers.setTitleTextAttributes([.foregroundColor: EditorGlassStyle.text, .font: UIFont.systemFont(ofSize: 11, weight: .semibold)], for: .selected)
+        layerHoldSwitch.onTintColor = EditorGlassStyle.accent.withAlphaComponent(0.75)
         cancelBinding.addAction(UIAction { _ in
             if editor.captureShortcut != nil {
                 editor.captureShortcut = nil
@@ -69,12 +135,15 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
             editor.view.setNeedsLayout()
         })
         for title in ["Grid", "Snap", "Crosshair"] {
-            first.addArrangedSubview(button(title) {
+            let toggle = button(title) { [weak self] in
                 if title == "Grid" { editor.view.gridEnabled.toggle() }
                 if title == "Snap" { editor.view.snapEnabled.toggle() }
                 if title == "Crosshair" { editor.view.centerLines.toggle() }
                 editor.view.canvas.setNeedsDisplay()
-            })
+                self?.refreshToggleStates()
+            }
+            toggles[title] = toggle
+            first.addArrangedSubview(toggle)
         }
         rows.addArrangedSubview(scroller(first))
         let second = UIStackView()
@@ -87,7 +156,7 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         second.addArrangedSubview(button("Layer hotkey") { [weak self] in self?.capture("layer") })
         let holdLabel = UILabel()
         holdLabel.text = "Hold"
-        holdLabel.textColor = .white
+        holdLabel.textColor = EditorGlassStyle.mutedText
         holdLabel.font = .systemFont(ofSize: 12)
         second.addArrangedSubview(holdLabel)
         layerHoldSwitch.addAction(UIAction { [weak self] _ in
@@ -112,9 +181,18 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         palette.alignment = .center
         palette.addArrangedSubview(button("Palette ▾") { [weak self] in self?.collapsed.toggle(); self?.filterPalette() })
         search.placeholder = "Find control"
-        search.delegate = self
-        search.searchBarStyle = .minimal
+        search.accessibilityLabel = "Find control"
+        search.textColor = EditorGlassStyle.text
+        search.font = .systemFont(ofSize: 12)
+        search.backgroundColor = UIColor.white.withAlphaComponent(0.055)
+        search.tintColor = EditorGlassStyle.accent
+        search.borderStyle = .none
+        search.layer.cornerRadius = 10
+        search.clipsToBounds = true
+        search.clearButtonMode = .whileEditing
+        search.addAction(UIAction { [weak self] _ in self?.filterPalette() }, for: .editingChanged)
         search.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        search.heightAnchor.constraint(equalToConstant: 30).isActive = true
         palette.addArrangedSubview(search)
         for name in primitiveNames {
             let item = button(name) { [weak self] in self?.addPrimitive(name, at: CGPoint(x: screen.contentRect.midX, y: screen.contentRect.midY)) }
@@ -134,7 +212,11 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layoutSubviews() {
         super.layoutSubviews()
-        titleBar.frame = CGRect(x: 12, y: 0, width: bounds.width - 24, height: 34)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        sheen.frame = bounds
+        CATransaction.commit()
+        titleBar.frame = CGRect(x: 16, y: 0, width: bounds.width - 32, height: 34)
         let capturing = editor.pendingInput != nil || editor.captureShortcut != nil
         cancelBinding.isHidden = folded || !capturing
         cancelBinding.frame = CGRect(x: bounds.width - 82, y: 34, width: 74, height: 24)
@@ -158,14 +240,15 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
     private func button(_ title: String, action: @escaping () -> Void) -> UIButton {
         let control = UIButton(type: .system)
         control.setTitle(title, for: .normal)
-        control.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
-        control.tintColor = .white
+        EditorGlassStyle.styleButton(control, prominent: title == "Save & close" || title == "Preview selected")
         control.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return control
     }
     private func scroller(_ stack: UIStackView) -> UIScrollView {
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
+        scroll.alwaysBounceHorizontal = true
+        scroll.directionalLockEnabled = true
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
@@ -175,16 +258,24 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
             stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)])
         return scroll
     }
+    private func refreshToggleStates() {
+        toggles["Grid"]?.isSelected = editor.view.gridEnabled
+        toggles["Snap"]?.isSelected = editor.view.snapEnabled
+        toggles["Crosshair"]?.isSelected = editor.view.centerLines
+    }
     func refresh() {
+        refreshToggleStates()
+        captureLabel.textColor = editor.captureShortcut != nil || editor.pendingInput != nil ? EditorGlassStyle.accent : EditorGlassStyle.mutedText
         if let shortcut = editor.captureShortcut {
-            captureLabel.text = "Press a key for the \(shortcut) shortcut"
+            let name = shortcut == "mouseActivation" ? "mouse activation" : shortcut
+            captureLabel.text = "Press a key for the \(name) shortcut"
         } else {
             captureLabel.text = editor.pendingInput == nil
                 ? "Click canvas to add · double-click a control for settings"
                 : "Press a key, click, or move the mouse rapidly"
         }
         testButton?.setTitle(editor.testMode ? "TEST ON - dry run" : "Test off", for: .normal)
-        testButton?.tintColor = editor.testMode ? .systemTeal : .white
+        testButton?.isSelected = editor.testMode
         profileButton.setTitle("Profile: \(keymap.currentKeymapName)", for: .normal)
         profileButton.menu = UIMenu(children: keymap.profiles.enumerated().map { index, name in
             UIAction(title: name) { _ in editor.saveButtons(); keymap.selectProfile(at: index); editor.reloadControls() }
@@ -235,13 +326,12 @@ final class AdvancedEditorChrome: UIVisualEffectView, UISearchBarDelegate, UIDoc
         case "Mouse-Look Aim": editor.addMouseArea(point)
         case "Swipe Arc": editor.addGesture(.swipe, at: point)
         case "Pinch Zoom": editor.addGesture(.pinch, at: point)
-        case "Macro Chain": editor.addGesture(.tapChain, at: point)
+        case "Macro sequence", "Macro Chain": editor.addGesture(.tapChain, at: point)
         case "Layer Switcher": editor.addLayerControl(at: point)
         default: return
         }
         editor.view.refreshSelection()
     }
-    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { filterPalette() }
     private func filterPalette() {
         let query = search.text?.lowercased() ?? ""
         for control in primitiveButtons {

@@ -11,6 +11,31 @@ extension UIResponder {
     }
 }
 
+/// Stateful per-axis magnetism: acquire close to a guide, release after deliberate movement.
+/// The caller supplies the raw pointer position, never a previously snapped position.
+struct EditorSnapAxis {
+    private(set) var anchor: CGFloat?
+    var acquireDistance: CGFloat = 3
+    var releaseDistance: CGFloat = 7
+
+    mutating func reset() { anchor = nil }
+
+    mutating func resolve(_ raw: CGFloat, candidates: [CGFloat], enabled: Bool) -> CGFloat {
+        guard enabled else { reset(); return raw }
+        if let held = anchor {
+            let stillAvailable = candidates.contains { abs($0 - held) < 0.5 }
+            if stillAvailable && abs(raw - held) <= releaseDistance { return held }
+            anchor = nil
+            // Do not re-acquire in the same event that breaks free of an anchor.
+            return raw
+        }
+        guard let nearest = candidates.min(by: { abs($0 - raw) < abs($1 - raw) }),
+              abs(nearest - raw) <= acquireDistance else { return raw }
+        anchor = nearest
+        return nearest
+    }
+}
+
 final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDelegate {
     let referenceImage = UIImageView()
     let canvas = EditorCanvasView()
@@ -24,6 +49,10 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     var guideY: CGFloat?
     private var observers: [NSObjectProtocol] = []
     private var handles: [EditorDragHandle] = []
+    private weak var draggingControl: ControlElement?
+    private var dragOrigin: CGPoint?
+    private var horizontalSnap = EditorSnapAxis()
+    private var verticalSnap = EditorSnapAxis()
     var isEditingText: Bool {
         func containsResponder(_ view: UIView) -> Bool {
             view.isFirstResponder || view.subviews.contains(where: containsResponder)
@@ -62,7 +91,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
                 let key = event.userInfo?["key"] as? String ?? ""
                 for control in editor.controls where control.button.title(for: .normal)?.contains(key) == true && !key.isEmpty {
                     control.button.backgroundColor = UIColor.systemTeal.withAlphaComponent(0.8)
-                    UIView.animate(withDuration: 0.35) { control.button.backgroundColor = UIColor.gray.withAlphaComponent(0.8) }
+                    UIView.animate(withDuration: 0.35) { control.button.backgroundColor = .clear }
                 }
             })
     }
@@ -189,43 +218,51 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         guard let element = sender.view as? Element else { return }
         if editor.focusedControl?.button !== element { editor.updateFocus(button: element) }
         guard let control = editor.selectedEditingControl else { return }
-        let translation = sender.translation(in: self)
-        var point = CGPoint(x: control.button.center.x + translation.x, y: control.button.center.y + translation.y)
-        guideX = nil
-        guideY = nil
-        if snapEnabled {
-            var xAnchors = [screen.contentRect.midX]
-            var yAnchors = [screen.contentRect.midY]
-            for other in editor.controls where other !== control {
-                xAnchors.append(other.button.center.x)
-                yAnchors.append(other.button.center.y)
-            }
-            if gridEnabled {
-                xAnchors.append(screen.contentRect.minX + ((point.x - screen.contentRect.minX) / 24).rounded() * 24)
-                yAnchors.append(screen.contentRect.minY + ((point.y - screen.contentRect.minY) / 24).rounded() * 24)
-            }
-            if let anchor = xAnchors.min(by: { abs($0 - point.x) < abs($1 - point.x) }), abs(anchor - point.x) < 6 {
-                point.x = anchor
-                guideX = anchor
-            }
-            if let anchor = yAnchors.min(by: { abs($0 - point.y) < abs($1 - point.y) }), abs(anchor - point.y) < 6 {
-                point.y = anchor
-                guideY = anchor
-            }
+        if sender.state == .began || draggingControl !== control || dragOrigin == nil {
+            draggingControl = control
+            dragOrigin = control.button.center
+            horizontalSnap.reset()
+            verticalSnap.reset()
         }
+        guard let origin = dragOrigin else { return }
+        let translation = sender.translation(in: self)
+        // Translation remains cumulative for the entire pan. Snapping must not consume
+        // sub-threshold pointer deltas, otherwise slow movement can never escape a guide.
+        let raw = CGPoint(x: origin.x + translation.x, y: origin.y + translation.y)
+        var xAnchors = [screen.contentRect.midX]
+        var yAnchors = [screen.contentRect.midY]
+        for other in editor.controls where other !== control {
+            xAnchors.append(other.button.center.x)
+            yAnchors.append(other.button.center.y)
+        }
+        if gridEnabled {
+            xAnchors.append(screen.contentRect.minX + ((raw.x - screen.contentRect.minX) / 24).rounded() * 24)
+            yAnchors.append(screen.contentRect.minY + ((raw.y - screen.contentRect.minY) / 24).rounded() * 24)
+        }
+        let point = CGPoint(x: horizontalSnap.resolve(raw.x, candidates: xAnchors, enabled: snapEnabled),
+                            y: verticalSnap.resolve(raw.y, candidates: yAnchors, enabled: snapEnabled))
+        guideX = horizontalSnap.anchor
+        guideY = verticalSnap.anchor
         control.move(deltaY: point.y - control.button.center.y, deltaX: point.x - control.button.center.x)
-        sender.setTranslation(.zero, in: self)
-        if sender.state == .ended || sender.state == .cancelled { guideX = nil; guideY = nil }
+        if sender.state == .ended || sender.state == .cancelled || sender.state == .failed {
+            draggingControl = nil
+            dragOrigin = nil
+            horizontalSnap.reset()
+            verticalSnap.reset()
+            guideX = nil
+            guideY = nil
+        }
         inspector.refresh()
         editor.scheduleTestRefresh()
         layoutHandles()
         canvas.setNeedsDisplay()
     }
+
     func previewSelected() {
         guard let control = editor.selectedEditingControl else { return }
         control.button.backgroundColor = .systemTeal
         UIView.animate(withDuration: 0.35) {
-            control.button.backgroundColor = UIColor.gray.withAlphaComponent(0.8)
+            control.button.backgroundColor = .clear
         }
         if let gesture = control as? GestureElementModel {
             AdvancedInputRuntime.shared.previewGesture(gesture.data)

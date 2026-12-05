@@ -10,11 +10,28 @@ import Foundation
 class JoystickModel: ControlModel<Joystick>, ParentElement {
     var joystickButtons = [ChildButtonModel]()
 
-    func save() -> Joystick {
+    private func synchronizeChildBindings() {
+        guard joystickButtons.count == 4 else { return }
         data.upKeyCode = joystickButtons[0].data.keyCode
         data.downKeyCode = joystickButtons[1].data.keyCode
         data.leftKeyCode = joystickButtons[2].data.keyCode
         data.rightKeyCode = joystickButtons[3].data.keyCode
+    }
+
+    func childBindingDidChange() {
+        synchronizeChildBindings()
+        refreshBindingLabel()
+        editor.scheduleTestRefresh()
+    }
+
+    private func refreshBindingLabel() {
+        guard let element = button as? JoystickElement else { return }
+        let analog = JoystickModel.isAnalog(data)
+        element.setKey(showChild: !analog, name: analog ? data.keyName : data.keySummary)
+    }
+
+    func save() -> Joystick {
+        synchronizeChildBindings()
         return data
     }
 
@@ -55,6 +72,7 @@ class JoystickModel: ControlModel<Joystick>, ParentElement {
         ))
         self.setKey(name: data.keyName)
         self.setJoystickMode(mode: data.mode ?? Joystick.defaultMode)
+        refreshBindingLabel()
         button.update()
     }
 
@@ -82,8 +100,8 @@ class JoystickModel: ControlModel<Joystick>, ParentElement {
             self.data.keyName = name
             btn.setKey(showChild: false, name: data.keyName)
 
-        } else if name.hasSuffix("MB") {
-            // Mapping a mouse joystick by pressing mouse button
+        } else if name == KeyCodeNames.mouseMove || name.hasSuffix("MB") {
+            // Preserve saved Mouse bindings, including when reconstructing the editor.
             self.data.keyName = "Mouse"
             btn.setKey(showChild: false, name: data.keyName)
 
@@ -94,6 +112,7 @@ class JoystickModel: ControlModel<Joystick>, ParentElement {
             }
             btn.setKey(showChild: true, name: "")
         }
+        refreshBindingLabel()
     }
 
     func setJoystickMode(mode: JoystickMode) {
@@ -112,9 +131,6 @@ class JoystickModel: ControlModel<Joystick>, ParentElement {
     }
 
     static public func isAnalog(_ data: Joystick) -> Bool {
-        // possible values are
-        // ["Left Thumbstick", "Right Thumbstick", "Mouse", "Keyboard", "Dynamic"]
-        // Where the former three are analog
-        data.keyName.contains(Character("u"))
+        data.keyName == KeyCodeNames.mouseMove || data.keyName.hasSuffix("Thumbstick")
     }
 }

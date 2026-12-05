@@ -85,6 +85,67 @@ struct TapStep: Codable {
     var delayMS: Int = 100
 }
 
+enum MacroStepKind: String, Codable, CaseIterable {
+    case tap, wait, swipe, pinch
+}
+
+struct MacroStep: Codable {
+    var kind: MacroStepKind = .tap
+    var point: NormalizedPoint
+    var endPoint: NormalizedPoint?
+    var delayMS: Int = 0
+    var durationMS: Int = 120
+    var easing: GestureEasing = .easeInOut
+    var pinchStartRadius: CGFloat = 0.04
+    var pinchEndRadius: CGFloat = 0.12
+
+    enum CodingKeys: String, CodingKey {
+        case kind, point, endPoint, delayMS, durationMS, easing, pinchStartRadius, pinchEndRadius
+    }
+
+    var isValid: Bool {
+        let points = [point] + (endPoint.map { [$0] } ?? [])
+        let coordinatesValid = points.allSatisfy {
+            $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y)
+        }
+        let minimumDuration = kind == .wait ? 0 : 16
+        return coordinatesValid && (0...60000).contains(delayMS) &&
+            (minimumDuration...60000).contains(durationMS) &&
+            pinchStartRadius.isFinite && pinchEndRadius.isFinite &&
+            (0...0.5).contains(pinchStartRadius) && (0...0.5).contains(pinchEndRadius)
+    }
+}
+
+extension MacroStep {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(point: try values.decodeIfPresent(NormalizedPoint.self, forKey: .point) ??
+            NormalizedPoint(x: 0.5, y: 0.5))
+        kind = try values.decodeIfPresent(MacroStepKind.self, forKey: .kind) ?? .tap
+        endPoint = try values.decodeIfPresent(NormalizedPoint.self, forKey: .endPoint)
+        delayMS = try values.decodeIfPresent(Int.self, forKey: .delayMS) ?? 0
+        durationMS = try values.decodeIfPresent(Int.self, forKey: .durationMS) ?? 120
+        easing = try values.decodeIfPresent(GestureEasing.self, forKey: .easing) ?? .easeInOut
+        pinchStartRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchStartRadius) ?? 0.04
+        pinchEndRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchEndRadius) ?? 0.12
+        guard isValid else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Macro coordinates, duration, delay or pinch radii are invalid"))
+        }
+    }
+}
+
+// Shared by the live scheduler and native model tests.
+enum MacroPlaybackPolicy {
+    static func shouldRepeat(completedCycles: Int, repeatCount: Int, loops: Bool,
+                             triggerMode: TriggerMode, pressed: Bool, preview: Bool) -> Bool {
+        let repeats = min(64, max(1, repeatCount))
+        let continuous = !preview && loops &&
+            (triggerMode == .toggle || (triggerMode == .hold && pressed))
+        return completedCycles < repeats || continuous
+    }
+}
+
 struct GestureMapping: BaseElement, Identifiable {
     var id: String = UUID().uuidString
     var keyCode: Int = 10
@@ -98,15 +159,38 @@ struct GestureMapping: BaseElement, Identifiable {
     var pinchStartRadius: CGFloat = 0.04
     var pinchEndRadius: CGFloat = 0.14
     var tapSteps: [TapStep] = []
+    var macroSteps: [MacroStep] = []
+    var repeatCount: Int = 1
+    var loops = false
     var options: InputOptions?
 
     init(kind: GestureKind, transform: KeyModelTransform) {
         self.kind = kind
         self.transform = transform
     }
+    var resolvedOptions: InputOptions {
+        if let options = options { return options }
+        var defaults = InputOptions()
+        defaults.triggerMode = kind == .tapChain ? .macro : .tap
+        return defaults
+    }
+    // Older profiles used tapSteps. Resolve them lazily so loading does not rewrite user files.
+    var resolvedMacroSteps: [MacroStep] {
+        if !macroSteps.isEmpty { return macroSteps }
+        if !tapSteps.isEmpty {
+            return tapSteps.map { step in
+                MacroStep(kind: .tap, point: step.point, delayMS: step.delayMS,
+                          durationMS: 40, easing: .linear)
+            }
+        }
+        return [MacroStep(kind: .tap,
+                          point: NormalizedPoint(x: transform.xCoord, y: transform.yCoord),
+                          durationMS: 40, easing: .linear)]
+    }
     enum CodingKeys: String, CodingKey {
         case id, keyCode, keyName, transform, kind, endPoint, controlPoint
         case durationMS, easing, pinchStartRadius, pinchEndRadius, tapSteps, options
+        case macroSteps, repeatCount, loops
     }
 }
 
@@ -125,9 +209,14 @@ extension GestureMapping {
         pinchStartRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchStartRadius) ?? 0.04
         pinchEndRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchEndRadius) ?? 0.14
         tapSteps = try values.decodeIfPresent([TapStep].self, forKey: .tapSteps) ?? []
+        macroSteps = try values.decodeIfPresent([MacroStep].self, forKey: .macroSteps) ?? []
+        repeatCount = try values.decodeIfPresent(Int.self, forKey: .repeatCount) ?? 1
+        loops = try values.decodeIfPresent(Bool.self, forKey: .loops) ?? false
         options = try values.decodeIfPresent(InputOptions.self, forKey: .options)
-        guard (16...60000).contains(durationMS), tapSteps.count <= 128,
+        guard (16...60000).contains(durationMS), tapSteps.count <= 128, macroSteps.count <= 128,
+              (1...64).contains(repeatCount),
               tapSteps.allSatisfy({ (0...60000).contains($0.delayMS) }),
+              macroSteps.allSatisfy({ $0.isValid }),
               pinchStartRadius.isFinite, pinchEndRadius.isFinite,
               (0...0.5).contains(pinchStartRadius), (0...0.5).contains(pinchEndRadius) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,

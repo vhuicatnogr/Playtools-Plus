@@ -14,8 +14,28 @@ class DraggableButtonModel: ControlModel<Button>, ParentElement {
 
     var childButton: ChildButtonModel?
 
+    private func synchronizeChildBinding() {
+        guard let child = childButton else { return }
+        data.keyCode = child.data.keyCode
+        data.keyName = child.data.keyCode == KeyCodeNames.defaultCode ? child.data.keyName :
+            (KeyCodeNames.keyCodes[child.data.keyCode] ?? child.data.keyName)
+    }
+
+    func childBindingDidChange() {
+        synchronizeChildBinding()
+        refreshBindingLabel()
+        editor.scheduleTestRefresh()
+    }
+
+    private func refreshBindingLabel() {
+        guard let child = childButton else { return }
+        let key = child.data.keyCode == KeyCodeNames.defaultCode ? child.data.keyName :
+            (KeyCodeNames.keyCodes[child.data.keyCode] ?? child.data.keyName)
+        button.setTitle("Drag · \(key)", for: .normal)
+    }
+
     func save() -> Button {
-        data.keyCode = childButton!.data.keyCode
+        synchronizeChildBinding()
         return data
     }
 
@@ -29,24 +49,25 @@ class DraggableButtonModel: ControlModel<Button>, ParentElement {
         ))
         button.model = self
         // temporarily, cannot map controller keys to draggable buttons
-        // `data.keyName` is the key for the move area, not that of the button key.
+        // The child holds the trigger; mouse movement drives the drag area.
         childButton = ChildButtonModel(
             data: self.data,
             parent: self
         )
-        setKey(name: data.keyName)
+        synchronizeChildBinding()
+        refreshBindingLabel()
         button.update()
     }
 
     override func setKey(code: Int, name: String) {
-        if code == KeyCodeNames.defaultCode {
-            // set the parent key
-            self.data.keyName = name
-            button.setTitle(data.keyName, for: UIControl.State.normal)
-        } else {
-            // set the child key
-            childButton!.setKey(code: code)
+        // Mouse motion identifies the drag source; the child keeps the activation key.
+        if code == KeyCodeNames.defaultCode && name == KeyCodeNames.mouseMove {
+            refreshBindingLabel()
+            return
         }
+        childButton?.setKey(code: code, name: name)
+        synchronizeChildBinding()
+        refreshBindingLabel()
     }
 
     override func focus(_ focus: Bool) {

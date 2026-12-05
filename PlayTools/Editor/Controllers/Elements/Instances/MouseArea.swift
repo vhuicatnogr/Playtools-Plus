@@ -12,29 +12,28 @@ class MouseAreaModel: ControlModel<MouseArea> {
         data
     }
 
-    private func setDraggableButton(code: Int) {
-        EditorController.shared.removeControl()
-        EditorController.shared.addDraggableButton(CGPoint(
-            x: data.transform.xCoord.absoluteX,
-            y: data.transform.yCoord.absoluteY
-        ), code)
+    override func setKey(code: Int, name: String) {
+        if code < 0 && name.hasSuffix("tick") {
+            data.keyName = name
+            data.activationKey = nil
+        } else if code < 0 {
+            self.data.keyName = "Mouse"
+            self.data.activationKey = name == "Mouse" ? nil : name
+        } else {
+            self.data.keyName = "Mouse"
+            self.data.activationKey = KeyCodeNames.keyCodes[code] ?? name
+        }
+        button.setTitle(displayName, for: UIControl.State.normal)
     }
 
-    override func setKey(code: Int, name: String) {
-        if code < 0 {
-            if name.hasSuffix("tick") {
-                self.data.keyName = name
-            } else {
-                self.data.keyName = "Mouse"
-            }
-        } else {
-            self.setDraggableButton(code: code)
-        }
-        button.setTitle(data.keyName, for: UIControl.State.normal)
+    var displayName: String {
+        if data.keyName.hasSuffix("tick") { return data.keyName }
+        if let key = data.activationKey, !key.isEmpty { return "Mouse · \(key)" }
+        return "Mouse"
     }
 
     override init(data: MouseArea) {
         super.init(data: data)
-        setKey(name: data.keyName)
+        button.setTitle(displayName, for: .normal)
     }
 }

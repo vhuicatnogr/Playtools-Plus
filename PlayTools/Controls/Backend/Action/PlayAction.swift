@@ -211,18 +211,19 @@ final class JoystickAction: ContinuousJoystickAction {
     override init(data: Joystick) {
         super.init(data: data)
         let codes = [data.upKeyCode, data.downKeyCode, data.leftKeyCode, data.rightKeyCode]
-        for (index, code) in codes.enumerated() {
-            guard let name = KeyCodeNames.keyCodes[code] else { continue }
+        let directionNames = codes.map { KeyCodeNames.keyCodes[$0] }
+        var bindings = Set(directionNames.compactMap { $0 })
+        if !options.sprintKey.isEmpty { bindings.insert(options.sprintKey) }
+        for name in bindings {
             ActionDispatcher.register(key: name) { [weak self] pressed in
                 guard let self = self else { return }
-                self.keyPressed[index] = pressed
+                // Apply every matching direction before emitting a single touch update.
+                // A repeated binding such as A A S D must begin at its combined vector.
+                for index in directionNames.indices where directionNames[index] == name {
+                    self.keyPressed[index] = pressed
+                }
+                if name == self.options.sprintKey { self.sprinting = pressed }
                 self.refresh()
-            }
-        }
-        if !options.sprintKey.isEmpty {
-            ActionDispatcher.register(key: options.sprintKey) { [weak self] pressed in
-                self?.sprinting = pressed
-                self?.refresh()
             }
         }
     }
@@ -248,20 +249,35 @@ final class CameraAction: Action {
     private let swipeScale1 = SwipeAction(actionName: "Zoom1", keyName: "ScrollWheel")
     private let swipeScale2 = SwipeAction(actionName: "Zoom2", keyName: "ScrollWheel")
     private var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
+    private var activationPressed: Bool
     init(data: MouseArea) {
         self.data = data
         options = data.resolvedOptions
+        activationPressed = data.activationKey == nil
         swipeMove = SwipeAction(actionName: "Camera", keyName: data.keyName)
         swipeMove.recenterMargin = options.recenterMargin
         ActionDispatcher.register(key: data.keyName, handler: moveUpdated, priority: .CAMERA)
+        if let activationKey = data.activationKey {
+            ActionDispatcher.register(key: activationKey, handler: activationUpdated)
+        }
         ActionDispatcher.register(key: KeyCodeNames.scrollWheelScale, handler: scaleUpdated)
 
     }
     private func moveUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        guard activationPressed else { return }
         let movement = InputResponse.mouseVector(x: deltaX, y: deltaY, options: options)
         swipeMove.move(from: { self.center }, deltaX: movement.dx, deltaY: movement.dy)
     }
+    private func activationUpdated(_ pressed: Bool) {
+        activationPressed = pressed
+        if !pressed {
+            swipeMove.doLiftOff()
+            swipeScale1.doLiftOff()
+            swipeScale2.doLiftOff()
+        }
+    }
     private func scaleUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        guard activationPressed else { return }
         let rect = screen.contentRect
         swipeScale1.move(from: { CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.3) },
                          deltaX: 0, deltaY: deltaY)
@@ -273,6 +289,7 @@ final class CameraAction: Action {
         }
     }
     func invalidate() {
+        activationPressed = data.activationKey == nil
         swipeMove.invalidate()
         swipeScale1.invalidate()
         swipeScale2.invalidate()

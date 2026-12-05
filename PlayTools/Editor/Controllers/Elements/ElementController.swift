@@ -30,7 +30,7 @@ class ControlModel<ElementType: BaseElement>: ControlElement {
             if let value = data as? Button { return value.options ?? InputOptions() }
             if let value = data as? Joystick { return value.options ?? InputOptions() }
             if let value = data as? MouseArea { return value.resolvedOptions }
-            if let value = data as? GestureMapping { return value.options ?? InputOptions() }
+            if let value = data as? GestureMapping { return value.resolvedOptions }
             return InputOptions()
         }
         set {

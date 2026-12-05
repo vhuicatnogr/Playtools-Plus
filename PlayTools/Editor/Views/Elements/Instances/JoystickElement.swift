@@ -14,7 +14,8 @@ class JoystickElement: Element {
     func setKey(showChild: Bool, name: String) {
         guard let childButtons = (model as? JoystickModel)?.joystickButtons.map({ controller in
             controller.button }) else { return }
-        setTitle(name, for: UIControl.State.normal)
+        let summary = showChild ? ((model as? JoystickModel)?.data.keySummary ?? name) : name
+        setTitle(summary.isEmpty ? name : summary, for: UIControl.State.normal)
         childButtons.forEach({ view in view.isHidden = !showChild})
     }
 
@@ -54,6 +55,7 @@ class JoystickElement: Element {
         let yCoord2 = frame.width - buttonSize - buttonSize / 4.5
         guard let childButtons = (model as? JoystickModel)?.joystickButtons.map({ controller in
             controller.button }) else { return }
+        guard childButtons.count == 4 else { return }
         let upButton = childButtons[0]
         let downButton = childButtons[1]
         let leftButton = childButtons[2]

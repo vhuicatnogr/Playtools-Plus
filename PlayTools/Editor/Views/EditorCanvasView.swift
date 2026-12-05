@@ -37,7 +37,7 @@ final class EditorCanvasView: UIView {
                 grid.move(to: CGPoint(x: content.minX, y: y))
                 grid.addLine(to: CGPoint(x: content.maxX, y: y))
             }
-            UIColor.white.withAlphaComponent(0.12).setStroke()
+            UIColor.white.withAlphaComponent(0.075).setStroke()
             grid.lineWidth = 0.5
             grid.stroke()
         }
@@ -47,12 +47,15 @@ final class EditorCanvasView: UIView {
             cross.addLine(to: CGPoint(x: content.midX, y: content.maxY))
             cross.move(to: CGPoint(x: content.minX, y: content.midY))
             cross.addLine(to: CGPoint(x: content.maxX, y: content.midY))
-            UIColor.systemTeal.withAlphaComponent(0.5).setStroke()
-            cross.lineWidth = 1
+            EditorGlassStyle.accent.withAlphaComponent(0.30).setStroke()
+            cross.lineWidth = 0.75
+            cross.setLineDash([5, 5], count: 2, phase: 0)
             cross.stroke()
         }
-        UIColor.white.withAlphaComponent(0.35).setStroke()
-        UIBezierPath(rect: content).stroke()
+        UIColor.white.withAlphaComponent(0.16).setStroke()
+        let edge = UIBezierPath(roundedRect: content.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 14)
+        edge.lineWidth = 0.75
+        edge.stroke()
         let guides = UIBezierPath()
         if let x = editorView.guideX {
             guides.move(to: CGPoint(x: x, y: content.minY))
@@ -62,8 +65,9 @@ final class EditorCanvasView: UIView {
             guides.move(to: CGPoint(x: content.minX, y: y))
             guides.addLine(to: CGPoint(x: content.maxX, y: y))
         }
-        UIColor.systemPink.setStroke()
-        guides.lineWidth = 1.5
+        EditorGlassStyle.secondary.withAlphaComponent(0.9).setStroke()
+        guides.lineWidth = 1.25
+        guides.setLineDash([4, 3], count: 2, phase: 0)
         guides.stroke()
         if let gesture = editor.selectedEditingControl as? GestureElementModel { drawGesture(gesture) }
         for points in trails.values {
@@ -71,17 +75,25 @@ final class EditorCanvasView: UIView {
             let path = UIBezierPath()
             path.move(to: first)
             points.dropFirst().forEach { path.addLine(to: $0) }
-            UIColor.systemYellow.setStroke()
-            path.lineWidth = 2.5
+            UIGraphicsGetCurrentContext()?.saveGState()
+            UIGraphicsGetCurrentContext()?.setShadow(offset: .zero, blur: 7, color: EditorGlassStyle.accent.withAlphaComponent(0.5).cgColor)
+            EditorGlassStyle.accent.setStroke()
+            path.lineWidth = 2
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
             path.stroke()
-            UIBezierPath(ovalIn: CGRect(x: last.x - 8, y: last.y - 8, width: 16, height: 16)).stroke()
+            let tip = UIBezierPath(ovalIn: CGRect(x: last.x - 6, y: last.y - 6, width: 12, height: 12))
+            UIColor.white.withAlphaComponent(0.85).setFill()
+            tip.fill()
+            tip.stroke()
+            UIGraphicsGetCurrentContext()?.restoreGState()
         }
     }
     private func drawGesture(_ model: GestureElementModel) {
         let gesture = model.data
         let start = model.button.center
         let path = UIBezierPath()
-        UIColor.systemTeal.setStroke()
+        EditorGlassStyle.accent.withAlphaComponent(0.85).setStroke()
         path.lineWidth = 2
         switch gesture.kind {
         case .swipe:
@@ -102,7 +114,7 @@ final class EditorCanvasView: UIView {
                 path.append(UIBezierPath(ovalIn: CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20)))
                 ("\(index + 1) · \(step.delayMS)ms" as NSString).draw(at: CGPoint(x: point.x + 12, y: point.y),
                     withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-                                     .foregroundColor: UIColor.white])
+                                     .foregroundColor: EditorGlassStyle.text])
             }
         }
         path.stroke()
