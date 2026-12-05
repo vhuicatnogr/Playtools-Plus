@@ -1,6 +1,5 @@
 import UIKit
 import UniformTypeIdentifiers
-import QuartzCore
 
 enum EditorGlassStyle {
     static let accent = UIColor(red: 0.35, green: 0.88, blue: 1, alpha: 1)
@@ -9,8 +8,12 @@ enum EditorGlassStyle {
     static let mutedText = UIColor(white: 0.82, alpha: 0.85)
 
     static func configurePanel(_ panel: UIVisualEffectView, radius: CGFloat = 22) {
-        panel.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        panel.backgroundColor = UIColor(red: 0.06, green: 0.09, blue: 0.15, alpha: 0.25)
+        if #available(iOS 26.0, macCatalyst 26.0, *) {
+            panel.effect = UIGlassEffect(style: .clear)
+        } else {
+            panel.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        }
+        panel.backgroundColor = .clear
         panel.layer.cornerRadius = radius
         panel.layer.cornerCurve = .continuous
         panel.layer.borderWidth = 0.75
@@ -66,7 +69,6 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     private let palette = UIStackView()
     private let rows = UIStackView()
     private var toolbarWidths: [(control: UIView, constraint: NSLayoutConstraint)] = []
-    private let sheen = CAGradientLayer()
     private var toggles: [String: UIButton] = [:]
     private var layerIDs: [String?] = [nil]
     private var primitiveButtons: [UIButton] = []
@@ -74,13 +76,8 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     private var collapsed = false
     private let primitiveNames = ["Tap Button", "WASD Joystick", "Mouse-Look Aim", "Swipe Arc", "Pinch Zoom", "Macro sequence", "Layer Switcher"]
     init() {
-        super.init(effect: UIBlurEffect(style: .systemThinMaterialDark))
+        super.init(effect: nil)
         EditorGlassStyle.configurePanel(self)
-        sheen.colors = [UIColor.white.withAlphaComponent(0.12).cgColor, EditorGlassStyle.secondary.withAlphaComponent(0.035).cgColor, UIColor.clear.cgColor]
-        sheen.locations = [0, 0.45, 1]
-        sheen.startPoint = CGPoint(x: 0, y: 0)
-        sheen.endPoint = CGPoint(x: 0.9, y: 1)
-        contentView.layer.insertSublayer(sheen, at: 0)
         rows.axis = .vertical
         rows.distribution = .fillEqually
         rows.spacing = 7
@@ -213,10 +210,6 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layoutSubviews() {
         super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        sheen.frame = bounds
-        CATransaction.commit()
         titleBar.frame = CGRect(x: 16, y: 0, width: bounds.width - 32, height: 34)
         let capturing = editor.pendingInput != nil || editor.captureShortcut != nil
         cancelBinding.isHidden = folded || !capturing

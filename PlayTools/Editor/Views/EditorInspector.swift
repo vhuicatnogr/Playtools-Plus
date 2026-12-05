@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import QuartzCore
 
 final class EditorInspector: UIVisualEffectView {
     var floatingOffset = CGPoint.zero
@@ -12,17 +11,10 @@ final class EditorInspector: UIVisualEffectView {
     }
     private let scroll = UIScrollView()
     private let stack = UIStackView()
-    private let sheen = CAGradientLayer()
     private var expandedMacroStep: Int? = 0
     init() {
-        super.init(effect: UIBlurEffect(style: .systemThinMaterialDark))
+        super.init(effect: nil)
         EditorGlassStyle.configurePanel(self, radius: 24)
-        sheen.colors = [UIColor.white.withAlphaComponent(0.10).cgColor,
-                        EditorGlassStyle.secondary.withAlphaComponent(0.025).cgColor, UIColor.clear.cgColor]
-        sheen.locations = [0, 0.5, 1]
-        sheen.startPoint = CGPoint(x: 0, y: 0)
-        sheen.endPoint = CGPoint(x: 1, y: 0.9)
-        contentView.layer.insertSublayer(sheen, at: 0)
         scroll.indicatorStyle = .white
         scroll.keyboardDismissMode = .interactive
         contentView.addSubview(scroll)
@@ -40,10 +32,6 @@ final class EditorInspector: UIVisualEffectView {
     override func layoutSubviews() {
         super.layoutSubviews()
         scroll.frame = contentView.bounds
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        sheen.frame = contentView.bounds
-        CATransaction.commit()
     }
     func refresh() {
         if editor.view?.isEditingText == true { return }
