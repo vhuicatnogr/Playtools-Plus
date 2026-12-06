@@ -226,18 +226,6 @@ Existing version 2 profiles are migrated automatically when they are saved for t
 
 **Important:** Older PlayCover editors that only support version 2 profiles should not be used to rewrite version 3 configurations.
 
-### Experimental display refresh rate override
-
-After building and installing a framework that includes this change, quit the game and set the optional integer `reportedMaximumFPS` to `120` in its PlayCover app settings plist. For Valorant Mobile, run:
-
-```sh
-settings="$HOME/Library/Containers/io.playcover.PlayCover/App Settings/com.tencent.tmgp.codev.plist"
-plutil -replace reportedMaximumFPS -integer 120 "$settings" ||
-  plutil -insert reportedMaximumFPS -integer 120 "$settings"
-```
-
-Relaunch the game and check its graphics menu. The override changes what UIKit reports as the display maximum. It cannot guarantee that the game exposes a higher FPS option or renders at that rate. To restore normal reporting, quit the game, run `plutil -remove reportedMaximumFPS "$settings"`, and relaunch. The override is off by default.
-
 ### Testing
 
 Building successfully does not guarantee that every game will work correctly.
