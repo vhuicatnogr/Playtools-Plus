@@ -18,10 +18,17 @@ class EditorController {
     var motionDistance: CGFloat = 0
     var choosingJoystick = false
 
-    private var editorViewController: EditorViewController?
-    var editorWindow: UIWindow? { editorViewController?.viewIfLoaded?.window }
+    var editorWindow: UIWindow?
+    weak var previousWindow: UIWindow?
     var controls: [ControlElement] = []
-    var view: EditorView! { editorViewController?.viewIfLoaded as? EditorView }
+    var view: EditorView! {editorWindow?.rootViewController?.view as? EditorView}
+
+    private func initWindow() -> UIWindow {
+        let window = UIWindow(windowScene: screen.windowScene!)
+        window.backgroundColor = .clear
+        window.rootViewController = EditorViewController(nibName: nil, bundle: nil)
+        return window
+    }
 
     func addControlToView(control: ControlElement) {
         view.inspector.close()
@@ -49,10 +56,8 @@ class EditorController {
 
     public func switchMode() {
         lock.lock()
-        defer { lock.unlock() }
-        if let controller = editorViewController {
+        if editorMode {
             EditorCircleMenu.shared.hide()
-            view.endEditing(true)
             saveButtons()
             AdvancedInputRuntime.shared.setTesting(false)
             testMode = false
@@ -60,34 +65,27 @@ class EditorController {
             captureShortcut = nil
             pendingInput = nil
             choosingJoystick = false
-            view.stopObserving()
-            focusedControl = nil
+            view?.stopObserving()
             controls.removeAll()
-            controller.presentedViewController?.dismiss(animated: false)
-            controller.willMove(toParent: nil)
-            controller.view.removeFromSuperview()
-            controller.removeFromParent()
-            editorViewController = nil
+            editorWindow?.isHidden = true
+            editorWindow?.windowScene = nil
+            editorWindow?.rootViewController = nil
+            // menu still holds this object until next responder hit test
+            editorWindow = nil
+            previousWindow?.makeKeyAndVisible()
+            focusedControl = nil
         } else {
-            guard let window = screen.keyWindow,
-                  let host = window.rootViewController,
-                  let hostView = host.viewIfLoaded else { return }
             keymap.resetHeldLayers()
-            let controller = EditorViewController()
-            host.addChild(controller)
-            // Keep the editor in the game hierarchy so UIKit can sample the live backdrop.
-            let overlay = controller.view!
-            overlay.frame = hostView.convert(window.bounds, from: window)
-            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            hostView.addSubview(overlay)
-            controller.didMove(toParent: host)
-            editorViewController = controller
+            previousWindow = screen.keyWindow
+            editorWindow = initWindow()
+            editorWindow?.makeKeyAndVisible()
             showButtons()
             view.refreshChrome()
         }
+        lock.unlock()
     }
 
-    var editorMode: Bool { editorWindow != nil }
+    var editorMode: Bool { !(editorWindow?.isHidden ?? true)}
 
     public func setKey(_ code: Int) {
         if editorMode {

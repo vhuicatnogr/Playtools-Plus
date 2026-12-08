@@ -7,19 +7,18 @@ enum EditorGlassStyle {
     static let text = UIColor(white: 0.98, alpha: 1)
     static let mutedText = UIColor(white: 0.82, alpha: 0.85)
 
-    static func configurePanel(_ panel: UIVisualEffectView, radius: CGFloat = 22, tint: UIColor? = nil) {
+    static func configurePanel(_ panel: UIVisualEffectView, radius: CGFloat = 22) {
         if #available(iOS 26.0, macCatalyst 26.0, *) {
-            let glass = UIGlassEffect(style: .clear)
-            glass.tintColor = tint?.withAlphaComponent(0.35)
-            panel.cornerConfiguration = .corners(radius: .fixed(Double(radius)))
-            panel.effect = glass
+            panel.effect = UIGlassEffect(style: .clear)
         } else {
             panel.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-            panel.layer.cornerRadius = radius
-            panel.layer.cornerCurve = .continuous
-            panel.clipsToBounds = true
-            panel.contentView.backgroundColor = tint?.withAlphaComponent(0.15) ?? .clear
         }
+        panel.backgroundColor = .clear
+        panel.layer.cornerRadius = radius
+        panel.layer.cornerCurve = .continuous
+        panel.layer.borderWidth = 0.75
+        panel.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+        panel.clipsToBounds = true
     }
 
     static func styleButton(_ button: UIButton, prominent: Bool = false) {

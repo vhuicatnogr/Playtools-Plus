@@ -57,11 +57,8 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         func containsResponder(_ view: UIView) -> Bool {
             view.isFirstResponder || view.subviews.contains(where: containsResponder)
         }
-        if containsResponder(self) { return true }
-        if let dialog = parentViewController?.presentedViewController?.viewIfLoaded {
-            return containsResponder(dialog)
-        }
-        return false
+        if let window = window { return containsResponder(window) }
+        return containsResponder(self)
     }
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let button = editor.focusedControl?.button { return [button] }
@@ -69,7 +66,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     }
     init() {
         super.init(frame: screen.screenRect)
-        backgroundColor = .clear
+        backgroundColor = UIColor.black.withAlphaComponent(0.12)
         referenceImage.contentMode = .scaleAspectFit
         referenceImage.isUserInteractionEnabled = false
         addSubview(referenceImage)
