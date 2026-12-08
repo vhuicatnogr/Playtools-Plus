@@ -18,32 +18,10 @@ class EditorController {
     var motionDistance: CGFloat = 0
     var choosingJoystick = false
 
-    var editorWindow: UIWindow?
-    weak var previousWindow: UIWindow?
+    private var editorViewController: EditorViewController?
+    var editorWindow: UIWindow? { editorViewController?.viewIfLoaded?.window }
     var controls: [ControlElement] = []
-    var view: EditorView! {editorWindow?.rootViewController?.view as? EditorView}
-
-    private func initWindow() -> UIWindow {
-        let window = UIWindow(windowScene: screen.windowScene!)
-        window.backgroundColor = .clear
-        window.rootViewController = EditorViewController(nibName: nil, bundle: nil)
-        return window
-    }
-
-    private func captureGlassBackdrop(from window: UIWindow?) -> UIImage? {
-        guard #available(iOS 26.0, macCatalyst 26.0, *),
-              !UIAccessibility.isReduceTransparencyEnabled,
-              let window = window, !window.bounds.isEmpty else { return nil }
-
-        let size = window.bounds.size
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(window.screen.scale, 1)
-        var captured = false
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            captured = window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false)
-        }
-        return captured ? image : nil
-    }
+    var view: EditorView! { editorViewController?.viewIfLoaded as? EditorView }
 
     func addControlToView(control: ControlElement) {
         view.inspector.close()
@@ -71,8 +49,10 @@ class EditorController {
 
     public func switchMode() {
         lock.lock()
-        if editorMode {
+        defer { lock.unlock() }
+        if let controller = editorViewController {
             EditorCircleMenu.shared.hide()
+            view.endEditing(true)
             saveButtons()
             AdvancedInputRuntime.shared.setTesting(false)
             testMode = false
@@ -80,30 +60,34 @@ class EditorController {
             captureShortcut = nil
             pendingInput = nil
             choosingJoystick = false
-            view?.stopObserving()
-            controls.removeAll()
-            editorWindow?.isHidden = true
-            editorWindow?.windowScene = nil
-            editorWindow?.rootViewController = nil
-            // menu still holds this object until next responder hit test
-            editorWindow = nil
-            previousWindow?.makeKeyAndVisible()
+            view.stopObserving()
             focusedControl = nil
+            controls.removeAll()
+            controller.presentedViewController?.dismiss(animated: false)
+            controller.willMove(toParent: nil)
+            controller.view.removeFromSuperview()
+            controller.removeFromParent()
+            editorViewController = nil
         } else {
+            guard let window = screen.keyWindow,
+                  let host = window.rootViewController,
+                  let hostView = host.viewIfLoaded else { return }
             keymap.resetHeldLayers()
-            previousWindow = screen.keyWindow
-            // Put the backdrop behind the glass in the same window as the editor.
-            let backdrop = captureGlassBackdrop(from: previousWindow)
-            editorWindow = initWindow()
-            view.setGlassBackdrop(backdrop)
-            editorWindow?.makeKeyAndVisible()
+            let controller = EditorViewController()
+            host.addChild(controller)
+            // Keep the editor in the game hierarchy so UIKit can sample the live backdrop.
+            let overlay = controller.view!
+            overlay.frame = hostView.convert(window.bounds, from: window)
+            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            hostView.addSubview(overlay)
+            controller.didMove(toParent: host)
+            editorViewController = controller
             showButtons()
             view.refreshChrome()
         }
-        lock.unlock()
     }
 
-    var editorMode: Bool { !(editorWindow?.isHidden ?? true)}
+    var editorMode: Bool { editorWindow != nil }
 
     public func setKey(_ code: Int) {
         if editorMode {

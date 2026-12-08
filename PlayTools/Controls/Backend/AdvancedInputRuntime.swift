@@ -46,6 +46,9 @@ final class AdvancedInputRuntime {
         center.addObserver(forName: .playtoolsKeymapChanged, object: nil, queue: .main) { [weak self] _ in
             self?.refreshHUD()
         }
+        center.addObserver(forName: .playtoolsGeometryChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshHUD()
+        }
         center.addObserver(forName: .inputVisualized, object: nil, queue: .main) { [weak self] notification in
             self?.hud?.record(notification)
         }
@@ -155,9 +158,7 @@ final class AdvancedInputRuntime {
             window.addSubview(view)
             hud = view
         }
-        hud?.hintMode = hudMode
-        hud?.isHidden = hudMode == 2 || EditorController.shared.editorMode
-        hud?.setNeedsDisplay()
+        hud?.configure(mode: hudMode, editorOpen: EditorController.shared.editorMode)
     }
 }
 
@@ -347,38 +348,83 @@ final class GestureAction: Action {
 }
 
 private final class GameplayInputHUD: UIView {
-    var hintMode = 0
-    private var active: [Int: CGPoint] = [:]
-    private var trail: [(CGPoint, CFTimeInterval)] = []
-    func record(_ notification: Notification) {
-        guard let point = notification.userInfo?["point"] as? CGPoint,
-              let id = notification.userInfo?["id"] as? Int,
-              let phase = notification.userInfo?["phase"] as? Int else { return }
-        if phase == UITouch.Phase.ended.rawValue || phase == UITouch.Phase.cancelled.rawValue {
-            active.removeValue(forKey: id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.setNeedsDisplay() }
-        } else { active[id] = point }
-        trail.append((point, CACurrentMediaTime()))
-        if trail.count > 120 { trail.removeFirst(trail.count - 120) }
-        setNeedsDisplay()
+    private var hintMode = 0
+    private let touchMarkers = UIView()
+    private var activeTouches: [Int: UIVisualEffectView] = [:]
+    private var badges: [UIVisualEffectView] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        touchMarkers.frame = bounds
+        touchMarkers.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(touchMarkers)
     }
-    override func draw(_ rect: CGRect) {
-        guard hintMode != 2, let context = UIGraphicsGetCurrentContext() else { return }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func record(_ notification: Notification) {
+        guard !isHidden, hintMode == 0,
+              let point = notification.userInfo?["point"] as? CGPoint,
+              let id = notification.userInfo?["id"] as? Int,
+              let code = notification.userInfo?["phase"] as? Int,
+              let phase = UITouch.Phase(rawValue: code) else { return }
+        switch phase {
+        case .began:
+            activeTouches.removeValue(forKey: id)?.removeFromSuperview()
+            let marker = UIVisualEffectView(effect: nil)
+            EditorGlassStyle.configurePanel(marker, radius: 5, tint: .systemCyan)
+            marker.bounds = CGRect(x: 0, y: 0, width: 23, height: 17)
+            marker.center = point
+            touchMarkers.addSubview(marker)
+            activeTouches[id] = marker
+        case .moved, .stationary:
+            activeTouches[id]?.center = point
+        case .ended:
+            guard let marker = activeTouches.removeValue(forKey: id) else { return }
+            marker.center = point
+            // Keep quick taps visible briefly without lowering the glass view's alpha.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak marker] in
+                marker?.removeFromSuperview()
+            }
+        case .cancelled:
+            activeTouches.removeValue(forKey: id)?.removeFromSuperview()
+        default:
+            break
+        }
+    }
+
+    func configure(mode: Int, editorOpen: Bool) {
+        hintMode = mode
+        isHidden = mode == 2 || editorOpen
+        if mode != 0 || isHidden {
+            activeTouches.removeAll()
+            touchMarkers.subviews.forEach { $0.removeFromSuperview() }
+        }
+        badges.forEach { $0.removeFromSuperview() }
+        badges.removeAll()
+        guard !isHidden else { return }
+
         let map = keymap.activeKeymap
-        let alpha: CGFloat = hintMode == 1 ? 0.2 : 0.65
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.monospacedSystemFont(ofSize: hintMode == 1 ? 10 : 12, weight: .medium),
-            .foregroundColor: UIColor.white.withAlphaComponent(alpha)
-        ]
-        func badge(_ label: String, _ transform: KeyModelTransform) {
-            let point = CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY)
-            let size = (label as NSString).size(withAttributes: attributes)
-            let badgeRect = CGRect(x: point.x - size.width / 2 - 5, y: point.y - 10,
-                                   width: size.width + 10, height: 20)
-            context.setFillColor(UIColor.black.withAlphaComponent(alpha * 0.45).cgColor)
-            context.fillEllipse(in: badgeRect)
-            (label as NSString).draw(at: CGPoint(x: badgeRect.minX + 5, y: badgeRect.minY + 2),
-                                    withAttributes: attributes)
+        let minimal = mode == 1
+        let font = UIFont.monospacedSystemFont(ofSize: minimal ? 10 : 12, weight: .medium)
+        func badge(_ title: String, _ transform: KeyModelTransform) {
+            let label = UILabel()
+            label.font = font
+            label.text = title
+            label.textColor = UIColor.white.withAlphaComponent(minimal ? 0.72 : 0.95)
+            label.textAlignment = .center
+            let size = label.intrinsicContentSize
+            let width = max(26, size.width + (minimal ? 10 : 14))
+            let height: CGFloat = minimal ? 18 : 23
+            let badge = UIVisualEffectView(effect: nil)
+            EditorGlassStyle.configurePanel(badge, radius: minimal ? 5 : 6)
+            badge.bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            badge.center = CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY)
+            label.frame = badge.bounds
+            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            badge.contentView.addSubview(label)
+            insertSubview(badge, belowSubview: touchMarkers)
+            badges.append(badge)
         }
         func bindingName(_ button: Button) -> String {
             button.keyCode == KeyCodeNames.defaultCode ? button.keyName :
@@ -390,21 +436,10 @@ private final class GameplayInputHUD: UIView {
             let name = JoystickModel.isAnalog(joystick) ? joystick.keyName : joystick.keySummary
             badge(name, joystick.transform)
         }
-        for mouse in map.mouseAreaModel where hintMode == 0 {
+        for mouse in map.mouseAreaModel where !minimal {
             let activation = mouse.activationKey.flatMap { $0.isEmpty ? nil : $0 }
             badge(activation.map { "Aim · " + $0 } ?? "Aim", mouse.transform)
         }
         for gesture in map.gestureModels { badge(gesture.keyName, gesture.transform) }
-        guard hintMode == 0 else { return }
-        context.setStrokeColor(UIColor.systemTeal.withAlphaComponent(0.8).cgColor)
-        context.setLineWidth(2)
-        for point in active.values {
-            context.strokeEllipse(in: CGRect(x: point.x - 8, y: point.y - 8, width: 16, height: 16))
-        }
-        let now = CACurrentMediaTime()
-        for (point, time) in trail where now - time < 0.5 {
-            context.setFillColor(UIColor.systemTeal.withAlphaComponent(CGFloat(0.5 - (now - time))).cgColor)
-            context.fillEllipse(in: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
-        }
     }
 }
