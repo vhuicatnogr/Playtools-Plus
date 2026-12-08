@@ -37,6 +37,7 @@ struct EditorSnapAxis {
 }
 
 final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDelegate {
+    private let glassBackdrop = UIImageView()
     let referenceImage = UIImageView()
     let canvas = EditorCanvasView()
     let chrome = AdvancedEditorChrome()
@@ -67,6 +68,10 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     init() {
         super.init(frame: screen.screenRect)
         backgroundColor = UIColor.black.withAlphaComponent(0.12)
+        glassBackdrop.contentMode = .scaleToFill
+        glassBackdrop.isUserInteractionEnabled = false
+        glassBackdrop.accessibilityElementsHidden = true
+        addSubview(glassBackdrop)
         referenceImage.contentMode = .scaleAspectFit
         referenceImage.isUserInteractionEnabled = false
         addSubview(referenceImage)
@@ -96,6 +101,10 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
             })
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    func setGlassBackdrop(_ image: UIImage?) {
+        glassBackdrop.image = image
+    }
+
     func stopObserving() {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
@@ -103,6 +112,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     deinit { stopObserving() }
     override func layoutSubviews() {
         super.layoutSubviews()
+        glassBackdrop.frame = bounds
         referenceImage.frame = screen.contentRect
         canvas.frame = bounds
         let safe = bounds.inset(by: safeAreaInsets)

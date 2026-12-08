@@ -30,6 +30,21 @@ class EditorController {
         return window
     }
 
+    private func captureGlassBackdrop(from window: UIWindow?) -> UIImage? {
+        guard #available(iOS 26.0, macCatalyst 26.0, *),
+              !UIAccessibility.isReduceTransparencyEnabled,
+              let window = window, !window.bounds.isEmpty else { return nil }
+
+        let size = window.bounds.size
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(window.screen.scale, 1)
+        var captured = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            captured = window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: false)
+        }
+        return captured ? image : nil
+    }
+
     func addControlToView(control: ControlElement) {
         view.inspector.close()
         controls.append(control)
@@ -77,7 +92,10 @@ class EditorController {
         } else {
             keymap.resetHeldLayers()
             previousWindow = screen.keyWindow
+            // Put the backdrop behind the glass in the same window as the editor.
+            let backdrop = captureGlassBackdrop(from: previousWindow)
             editorWindow = initWindow()
+            view.setGlassBackdrop(backdrop)
             editorWindow?.makeKeyAndVisible()
             showButtons()
             view.refreshChrome()
