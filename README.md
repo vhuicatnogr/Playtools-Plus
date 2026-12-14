@@ -105,60 +105,117 @@ This includes:
 
 ## Installation
 
-### Download and prepare a build
+### Install the framework
 
-1. Build this source through **Actions → Build PlayTools → Run workflow**, as described below.
-2. Download the successful run's `PlayTools-framework-unsigned-<run number>` artifact.
-3. Extract the artifact ZIP, then extract the **inner `PlayTools.framework.zip`**. You should now have a `PlayTools.framework` directory containing `PlayTools` and `PlugIns/AKInterface.bundle`.
-4. Quit your game and PlayCover. Back up your PlayCover app and export any existing keymaps.
-5. Install the framework using the local development procedure below. This requires an Apple Silicon Mac and Apple's Command Line Tools (`xcode-select --install`). Local source builds require full Xcode and its iOS SDK.
+Download the ZIP from a successful **Actions → Build PlayTools** run. Leave it in Downloads and keep it zipped. Quit PlayCover and any games it launched before installing. Use an Apple Silicon Mac with Xcode Command Line Tools (`xcode-select --install` if needed).
 
-### Install into a local PlayCover app
-
-The unsigned artifact is built for iOS. Convert its binary to Mac Catalyst, arrange the framework as a macOS versioned bundle, and sign it before installing. In Terminal, change the first two paths to match your extracted framework and PlayCover app. The example uses your personal Applications folder.
+Paste the entire block into Terminal. When it asks for the ZIP, drag the downloaded file into Terminal and press Return, or type its full path. If both PlayCover locations exist, the installer uses your personal Applications folder. Set `PLAYCOVER_APP` in the block if you want to choose a specific copy.
 
 ```bash
-set -e
-PLAYTOOLS_BUILD="$HOME/Downloads/PlayTools.framework"
-PLAYCOVER_APP="$HOME/Applications/PlayCover.app"
-test -f "$PLAYTOOLS_BUILD/PlayTools"
-test -f "$PLAYTOOLS_BUILD/PlugIns/AKInterface.bundle/Contents/MacOS/AKInterface"
-test -d "$PLAYCOVER_APP/Contents/Frameworks"
+bash <<'PLAYTOOLS_INSTALL'
+set -euo pipefail
+fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-# Save a complete recoverable copy before changing the app.
-PLAYTOOLS_BACKUP="$HOME/Downloads/PlayCover-before-PlayTools-$(date +%Y%m%d-%H%M%S).app"
-ditto "$PLAYCOVER_APP" "$PLAYTOOLS_BACKUP"
-PLAYTOOLS_STAGE="$(mktemp -d)/PlayTools.framework"
-mkdir -p "$PLAYTOOLS_STAGE/Versions/A/Resources"
-cp "$PLAYTOOLS_BUILD/PlayTools" "$PLAYTOOLS_STAGE/Versions/A/PlayTools"
-cp "$PLAYTOOLS_BUILD/Info.plist" "$PLAYTOOLS_STAGE/Versions/A/Resources/Info.plist"
-for item in "$PLAYTOOLS_BUILD"/*.lproj; do
-    [ ! -d "$item" ] || ditto "$item" "$PLAYTOOLS_STAGE/Versions/A/Resources/$(basename "$item")"
+PLAYCOVER_APP="$HOME/Applications/PlayCover.app"
+if [[ ! -d "$PLAYCOVER_APP" ]]; then
+    PLAYCOVER_APP="/Applications/PlayCover.app"
+fi
+[[ -d "$PLAYCOVER_APP/Contents/Frameworks" ]] || fail "PlayCover.app was not found. Set PLAYCOVER_APP to its full path."
+[[ -w "$(dirname "$PLAYCOVER_APP")" ]] || fail "Move PlayCover.app into your personal Applications folder and retry."
+if pgrep -x PlayCover >/dev/null; then
+    fail "Quit PlayCover and its games, then run the installer again."
+fi
+xcrun --find vtool >/dev/null || fail "Install Xcode Command Line Tools and retry."
+
+printf 'Full path to the downloaded ZIP: ' >/dev/tty
+IFS= read -r archive </dev/tty
+# Finder drag and drop into Terminal adds shell escapes to the path.
+archive="${archive% }"
+archive="${archive//\\ / }"
+[[ -f "$archive" ]] || fail "ZIP not found. Paste its full path without quotes."
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+ditto -x -k "$archive" "$stage/download"
+if [[ -f "$stage/download/PlayTools.framework.zip" ]]; then
+    ditto -x -k "$stage/download/PlayTools.framework.zip" "$stage/download"
+fi
+source="$stage/download/PlayTools.framework"
+[[ -f "$source/PlayTools" && -f "$source/Info.plist" ]] || fail "The ZIP does not contain the unsigned PlayTools framework."
+bridge="PlugIns/AKInterface.bundle"
+[[ -f "$source/$bridge/Contents/MacOS/AKInterface" ]] || fail "The ZIP is missing the AKInterface bridge."
+
+framework="$stage/PlayTools.framework"
+version="$framework/Versions/A"
+mkdir -p "$version/Resources"
+cp "$source/PlayTools" "$version/PlayTools"
+cp "$source/Info.plist" "$version/Resources/Info.plist"
+for localization in "$source/"*.lproj; do
+    [[ ! -d "$localization" ]] || ditto "$localization" "$version/Resources/$(basename "$localization")"
 done
 for item in PlugIns Modules Headers; do
-    if [ -d "$PLAYTOOLS_BUILD/$item" ]; then
-        ditto "$PLAYTOOLS_BUILD/$item" "$PLAYTOOLS_STAGE/Versions/A/$item"
-        ln -s "Versions/Current/$item" "$PLAYTOOLS_STAGE/$item"
+    if [[ -d "$source/$item" ]]; then
+        ditto "$source/$item" "$version/$item"
+        ln -s "Versions/Current/$item" "$framework/$item"
     fi
 done
-ln -s A "$PLAYTOOLS_STAGE/Versions/Current"
-ln -s Versions/Current/PlayTools "$PLAYTOOLS_STAGE/PlayTools"
-ln -s Versions/Current/Resources "$PLAYTOOLS_STAGE/Resources"
-chmod +x "$PLAYTOOLS_STAGE/PlayTools" "$PLAYTOOLS_STAGE/PlugIns/AKInterface.bundle/Contents/MacOS/AKInterface"
-xcrun vtool -set-build-version maccatalyst 11.0 14.0 -replace     -output "$PLAYTOOLS_STAGE/PlayTools" "$PLAYTOOLS_STAGE/PlayTools"
-codesign --force --deep --sign - "$PLAYTOOLS_STAGE"
-codesign --verify --deep --strict "$PLAYTOOLS_STAGE"
+ln -s A "$framework/Versions/Current"
+ln -s Versions/Current/PlayTools "$framework/PlayTools"
+ln -s Versions/Current/Resources "$framework/Resources"
 
-rm -rf "$PLAYCOVER_APP/Contents/Frameworks/PlayTools.framework"
-ditto "$PLAYTOOLS_STAGE" "$PLAYCOVER_APP/Contents/Frameworks/PlayTools.framework"
-codesign --force --deep --sign - --options 0 "$PLAYCOVER_APP"
-codesign --verify --deep --strict "$PLAYCOVER_APP"
-open "$PLAYCOVER_APP"
+binary="$version/PlayTools"
+chmod +x "$binary" "$version/$bridge/Contents/MacOS/AKInterface"
+xcrun vtool -set-build-version maccatalyst 11.0 14.0 -replace -output "$binary" "$binary"
+codesign --force --sign - "$framework/$bridge"
+codesign --force --sign - "$framework"
+codesign --verify --deep --strict "$framework"
+
+staged_app="$stage/PlayCover.app"
+ditto "$PLAYCOVER_APP" "$staged_app"
+embedded="$staged_app/Contents/Frameworks/PlayTools.framework"
+rm -rf "$embedded"
+ditto "$framework" "$embedded"
+if ! codesign --force --sign - --options 0 "$staged_app" ||
+   ! codesign --verify --deep --strict "$staged_app"; then
+    codesign --force --deep --sign - --options 0 "$staged_app"
+    codesign --verify --deep --strict "$staged_app"
+fi
+
+runtime="$HOME/Library/Frameworks/PlayTools.framework"
+mkdir -p "$(dirname "$runtime")"
+backup=$(mktemp -d "$HOME/Downloads/PlayCover-backup.XXXXXX")
+ditto "$PLAYCOVER_APP" "$backup/PlayCover.app"
+if [[ -e "$runtime" ]]; then
+    ditto "$runtime" "$backup/PlayTools.framework"
+fi
+
+replace_bundle() {
+    rm -rf "$2" && ditto "$1" "$2"
+}
+
+if replace_bundle "$staged_app" "$PLAYCOVER_APP" &&
+   replace_bundle "$framework" "$runtime" &&
+   codesign --verify --deep --strict "$PLAYCOVER_APP" &&
+   codesign --verify --deep --strict "$runtime" &&
+   cmp "$embedded/PlayTools" "$PLAYCOVER_APP/Contents/Frameworks/PlayTools.framework/PlayTools" &&
+   cmp "$embedded/PlayTools" "$runtime/PlayTools"; then
+    printf 'Installed and verified. Backup: %s\n' "$backup"
+else
+    printf 'Installation failed. Restoring from %s\n' "$backup" >&2
+    replace_bundle "$backup/PlayCover.app" "$PLAYCOVER_APP"
+    if [[ -d "$backup/PlayTools.framework" ]]; then
+        replace_bundle "$backup/PlayTools.framework" "$runtime"
+    else
+        rm -rf "$runtime"
+    fi
+    exit 1
+fi
+PLAYTOOLS_INSTALL
 ```
 
-This procedure applies an ad-hoc local signature. The modified app no longer retains its original developer signature. If macOS requests approval, review it in System Settings → Privacy & Security. A PlayCover update may replace the custom framework, requiring installation again.
+Open PlayCover from Finder, launch the game, and press **Command + K** to check the editor. The installer uses an ad-hoc signature for the modified app. If PlayCover is updated later, it may replace the custom framework.
 
-Launch the game through PlayCover so it refreshes its runtime framework and bridge. If the game has no PlayTools injection, enable it through the game's PlayCover settings. Open the editor with **Command + K** to verify the movable tools window and new input flow. Existing games may need a full quit and relaunch. Restoring the saved app backup and relaunching PlayCover restores the previous bundled runtime.
+To roll back, quit PlayCover and its games. Replace the app with the copy from the printed backup folder. If that folder contains `PlayTools.framework`, replace the copy in `~/Library/Frameworks` with it too. Otherwise, remove the installed copy from that folder.
 
 For build details, see [Building PlayTools](docs/BUILDING.md).
 
