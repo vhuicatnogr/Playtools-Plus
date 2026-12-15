@@ -30,6 +30,22 @@ enum InputResponse {
         return CGVector(dx: x / speed * response * options.sensitivityX,
                         dy: y / speed * response * options.sensitivityY)
     }
+    static func stickTransition(from start: CGPoint, to target: CGPoint, progress: CGFloat,
+                                bend: CGFloat, center: CGPoint, radius: CGFloat) -> CGPoint {
+        let fraction = min(1, max(0, progress))
+        let blend = fraction * (2 - fraction)
+        let flick = bend * 4 * blend * (1 - blend)
+        let dx = target.x - start.x
+        let dy = target.y - start.y
+        let point = CGPoint(x: start.x + dx * blend - dy * flick,
+                            y: start.y + dy * blend + dx * flick)
+        let x = point.x - center.x
+        let y = point.y - center.y
+        let distance = hypot(x, y)
+        guard distance > radius, distance > 0 else { return point }
+        return CGPoint(x: center.x + x * radius / distance, y: center.y + y * radius / distance)
+    }
+
     static func bounded(_ point: CGPoint) -> CGPoint {
         let rect = screen.contentRect.insetBy(dx: 1, dy: 1)
         return CGPoint(x: min(rect.maxX, max(rect.minX, point.x)),
@@ -41,16 +57,18 @@ class ButtonAction: Action {
     let transform: KeyModelTransform
     let options: InputOptions
     let keyName: String
+    let jitter: JitterLevel
     var id: Int?
     var pressed = false
     private var tapSerial: UInt64 = 0
     private var activePoint: CGPoint?
     var point: CGPoint { CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY) }
 
-    init(data: Button) {
+    init(data: Button, jitter: JitterLevel?) {
         transform = data.transform
         options = data.options ?? InputOptions()
         keyName = data.keyName
+        self.jitter = jitter ?? (options.tapJitter ? .high : .none)
         let key = data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
             (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName)
         if !options.layerSwitcher { ActionDispatcher.register(key: key, handler: update) }
@@ -76,16 +94,17 @@ class ButtonAction: Action {
     }
     func emit(_ phase: UITouch.Phase) {
         if phase == .began {
-            activePoint = options.tapJitter ? randomPointInButton() : point
+            activePoint = startingPoint()
         }
         Toucher.touchcam(point: activePoint ?? point, phase: phase, tid: &id,
                          actionName: "Button", keyName: keyName)
         if phase == .ended || phase == .cancelled { activePoint = nil }
     }
 
-    private func randomPointInButton() -> CGPoint {
+    func startingPoint() -> CGPoint {
+        guard jitter != .none else { return point }
         let center = point
-        let radius = max(12, transform.size.absoluteSize) / 2
+        let radius = max(12, transform.size.absoluteSize) / 2 * jitter.buttonRadiusFraction
         let playable = screen.contentRect
         // Reject points outside the playable area to keep edge buttons inside the game.
         for _ in 0..<32 {
@@ -111,8 +130,8 @@ final class DraggableButtonAction: ButtonAction {
         guard self.pressed != pressed else { return }
         self.pressed = pressed
         if pressed {
-            releasePoint = point
-            Toucher.touchcam(point: point, phase: .began, tid: &id,
+            releasePoint = startingPoint()
+            Toucher.touchcam(point: releasePoint, phase: .began, tid: &id,
                              actionName: "DraggableButton", keyName: keyName)
             ActionDispatcher.register(key: KeyCodeNames.mouseMove, handler: onMouseMoved, priority: .DRAGGABLE)
             if !mode.cursorHidden() {
@@ -145,10 +164,18 @@ class ContinuousJoystickAction: Action {
     private var position = CGPoint.zero
     private var floatingGeneration: UInt64 = 0
     private var targetPosition = CGPoint.zero
+    private var renderedPosition = CGPoint.zero
+    private var transitionTick: DispatchWorkItem?
+    private var transitionGeneration: UInt64 = 0
+    private var transitionStarted: CFTimeInterval = 0
+    private var transitionOrigin = CGPoint.zero
+    private var transitionBend: CGFloat = 0
+    private let jitter: JitterLevel
     var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
     var radius: CGFloat { data.transform.size.absoluteSize / 2 }
-    init(data: Joystick) {
+    init(data: Joystick, jitter: JitterLevel) {
         self.data = data
+        self.jitter = jitter
         options = data.options ?? InputOptions()
         position = center
         if data.keyName == KeyCodeNames.mouseMove {
@@ -175,6 +202,10 @@ class ContinuousJoystickAction: Action {
     func update(_ point: CGPoint) {
         if hypot(point.x - center.x, point.y - center.y) < 0.5 { stopTouch(); return }
         let point = InputResponse.bounded(point)
+        if jitter != .none {
+            updateSmoothedTouch(toward: point)
+            return
+        }
         targetPosition = point
         if id == nil {
             let floating = (data.mode ?? Joystick.defaultMode) == .FLOATING
@@ -192,12 +223,50 @@ class ContinuousJoystickAction: Action {
             }
         } else { move(point) }
     }
+    private func updateSmoothedTouch(toward point: CGPoint) {
+        if id == nil {
+            renderedPosition = InputResponse.bounded(center)
+            Toucher.touchcam(point: renderedPosition, phase: .began, tid: &id,
+                             actionName: "Joystick", keyName: data.keyName)
+        } else if targetPosition == point {
+            return
+        }
+        guard id != nil else { return }
+        targetPosition = point
+        transitionOrigin = renderedPosition
+        transitionBend = CGFloat.random(in: -1...1) * 0.08 * jitter.buttonRadiusFraction
+        transitionStarted = CACurrentMediaTime()
+        transitionGeneration = InputRuntimeState.generation
+        if transitionTick == nil { scheduleTransitionTick() }
+    }
+
+    private func scheduleTransitionTick() {
+        let tick = DispatchWorkItem { [weak self] in self?.advanceTransition() }
+        transitionTick = tick
+        PlayInput.touchQueue.asyncAfter(deadline: .now() + .milliseconds(12), execute: tick)
+    }
+
+    private func advanceTransition() {
+        transitionTick = nil
+        guard transitionGeneration == InputRuntimeState.generation, id != nil else { return }
+        let elapsed = CACurrentMediaTime() - transitionStarted
+        let progress = CGFloat(elapsed / jitter.joystickTransitionDuration)
+        renderedPosition = InputResponse.bounded(InputResponse.stickTransition(
+            from: transitionOrigin, to: targetPosition, progress: progress,
+            bend: transitionBend, center: center, radius: radius
+        ))
+        move(renderedPosition)
+        if progress < 1, id != nil { scheduleTransitionTick() }
+    }
+
     private func move(_ point: CGPoint) {
         Toucher.touchcam(point: point, phase: .moved, tid: &id, actionName: "Joystick", keyName: data.keyName)
     }
     private func stopTouch() {
         floatingGeneration &+= 1
-        Toucher.touchcam(point: center, phase: .ended, tid: &id,
+        transitionTick?.cancel()
+        transitionTick = nil
+        Toucher.touchcam(point: jitter == .none ? center : renderedPosition, phase: .ended, tid: &id,
                          actionName: "Joystick", keyName: data.keyName)
     }
     func invalidate() {
@@ -208,8 +277,8 @@ class ContinuousJoystickAction: Action {
 final class JoystickAction: ContinuousJoystickAction {
     private var keyPressed = [Bool](repeating: false, count: 4)
     private var sprinting = false
-    override init(data: Joystick) {
-        super.init(data: data)
+    override init(data: Joystick, jitter: JitterLevel) {
+        super.init(data: data, jitter: jitter)
         let codes = [data.upKeyCode, data.downKeyCode, data.leftKeyCode, data.rightKeyCode]
         let directionNames = codes.map { KeyCodeNames.keyCodes[$0] }
         var bindings = Set(directionNames.compactMap { $0 })

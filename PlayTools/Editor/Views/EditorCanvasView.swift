@@ -47,7 +47,7 @@ final class EditorCanvasView: UIView {
             cross.addLine(to: CGPoint(x: content.midX, y: content.maxY))
             cross.move(to: CGPoint(x: content.minX, y: content.midY))
             cross.addLine(to: CGPoint(x: content.maxX, y: content.midY))
-            EditorGlassStyle.accent.withAlphaComponent(0.30).setStroke()
+            EditorStyle.accent.withAlphaComponent(0.30).setStroke()
             cross.lineWidth = 0.75
             cross.setLineDash([5, 5], count: 2, phase: 0)
             cross.stroke()
@@ -65,7 +65,7 @@ final class EditorCanvasView: UIView {
             guides.move(to: CGPoint(x: content.minX, y: y))
             guides.addLine(to: CGPoint(x: content.maxX, y: y))
         }
-        EditorGlassStyle.secondary.withAlphaComponent(0.9).setStroke()
+        EditorStyle.secondary.withAlphaComponent(0.9).setStroke()
         guides.lineWidth = 1.25
         guides.setLineDash([4, 3], count: 2, phase: 0)
         guides.stroke()
@@ -75,9 +75,7 @@ final class EditorCanvasView: UIView {
             let path = UIBezierPath()
             path.move(to: first)
             points.dropFirst().forEach { path.addLine(to: $0) }
-            UIGraphicsGetCurrentContext()?.saveGState()
-            UIGraphicsGetCurrentContext()?.setShadow(offset: .zero, blur: 7, color: EditorGlassStyle.accent.withAlphaComponent(0.5).cgColor)
-            EditorGlassStyle.accent.setStroke()
+            EditorStyle.accent.setStroke()
             path.lineWidth = 2
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
@@ -86,14 +84,13 @@ final class EditorCanvasView: UIView {
             UIColor.white.withAlphaComponent(0.85).setFill()
             tip.fill()
             tip.stroke()
-            UIGraphicsGetCurrentContext()?.restoreGState()
         }
     }
     private func drawGesture(_ model: GestureElementModel) {
         let gesture = model.data
         let start = model.button.center
         let path = UIBezierPath()
-        EditorGlassStyle.accent.withAlphaComponent(0.85).setStroke()
+        EditorStyle.accent.withAlphaComponent(0.85).setStroke()
         path.lineWidth = 2
         switch gesture.kind {
         case .swipe:
@@ -114,7 +111,7 @@ final class EditorCanvasView: UIView {
                 path.append(UIBezierPath(ovalIn: CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20)))
                 ("\(index + 1) · \(step.delayMS)ms" as NSString).draw(at: CGPoint(x: point.x + 12, y: point.y),
                     withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-                                     .foregroundColor: EditorGlassStyle.text])
+                                     .foregroundColor: EditorStyle.text])
             }
         }
         path.stroke()

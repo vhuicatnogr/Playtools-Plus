@@ -376,13 +376,16 @@ struct KeymappingData: Codable {
     var layers: [InputLayer] = []
     var activeLayerID: String?
     var cursorToggleKeyCode: Int? = 226
+    // Missing in older profiles, which may still have individual button settings.
+    var buttonJitter: JitterLevel? = JitterLevel.none
+    var joystickJitter: JitterLevel = .none
     var cursorShortcutCustomized = false
     var hudToggleKeyCode: Int? = 67
     var referenceAspectRatio: CGFloat?
     var fitAspectRatio = false
     enum CodingKeys: String, CodingKey {
         case buttonModels, draggableButtonModels, joystickModel, mouseAreaModel, bundleIdentifier, version
-        case cursorShortcutCustomized
+        case cursorShortcutCustomized, buttonJitter, joystickJitter
         case coordinateVersion, gestureModels, layers, activeLayerID, cursorToggleKeyCode, hudToggleKeyCode
         case referenceAspectRatio, fitAspectRatio, cursorToggleDisabled, hudToggleDisabled
     }
@@ -403,6 +406,8 @@ extension KeymappingData {
         try values.encode(fitAspectRatio, forKey: .fitAspectRatio)
         try values.encodeIfPresent(activeLayerID, forKey: .activeLayerID)
         try values.encodeIfPresent(referenceAspectRatio, forKey: .referenceAspectRatio)
+        try values.encodeIfPresent(buttonJitter, forKey: .buttonJitter)
+        try values.encode(joystickJitter, forKey: .joystickJitter)
         try values.encode(cursorShortcutCustomized, forKey: .cursorShortcutCustomized)
         try values.encodeIfPresent(cursorToggleKeyCode, forKey: .cursorToggleKeyCode)
         try values.encodeIfPresent(hudToggleKeyCode, forKey: .hudToggleKeyCode)
@@ -423,6 +428,8 @@ extension KeymappingData {
         layers = try values.decodeIfPresent([InputLayer].self, forKey: .layers) ?? []
         activeLayerID = try values.decodeIfPresent(String.self, forKey: .activeLayerID)
         cursorToggleKeyCode = values.contains(.cursorToggleKeyCode) ? try values.decodeIfPresent(Int.self, forKey: .cursorToggleKeyCode) : 226
+        buttonJitter = try values.decodeIfPresent(JitterLevel.self, forKey: .buttonJitter)
+        joystickJitter = try values.decodeIfPresent(JitterLevel.self, forKey: .joystickJitter) ?? .none
         cursorShortcutCustomized = try values.decodeIfPresent(Bool.self, forKey: .cursorShortcutCustomized) ?? false
         // Backtick was the former default. Switch existing profiles to Option once.
         if cursorToggleKeyCode == 53 && !cursorShortcutCustomized { cursorToggleKeyCode = 226 }

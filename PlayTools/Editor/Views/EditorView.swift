@@ -90,8 +90,9 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
                                     phase: event.userInfo?["phase"] as? Int ?? 0)
                 let key = event.userInfo?["key"] as? String ?? ""
                 for control in editor.controls where control.button.title(for: .normal)?.contains(key) == true && !key.isEmpty {
+                    let restingColor = control.button.backgroundColor
                     control.button.backgroundColor = UIColor.systemTeal.withAlphaComponent(0.8)
-                    UIView.animate(withDuration: 0.35) { control.button.backgroundColor = .clear }
+                    UIView.animate(withDuration: 0.35) { control.button.backgroundColor = restingColor }
                 }
             })
     }
@@ -260,9 +261,10 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
 
     func previewSelected() {
         guard let control = editor.selectedEditingControl else { return }
+        let restingColor = control.button.backgroundColor
         control.button.backgroundColor = .systemTeal
         UIView.animate(withDuration: 0.35) {
-            control.button.backgroundColor = .clear
+            control.button.backgroundColor = restingColor
         }
         if let gesture = control as? GestureElementModel {
             AdvancedInputRuntime.shared.previewGesture(gesture.data)

@@ -34,12 +34,12 @@ public class ActionDispatcher {
         let map = keymap.activeKeymap
         guard map.version.hasPrefix("2.") || map.version.hasPrefix("3.") else { return }
         actions.append(FakeMouseAction())
-        for button in map.buttonModels { actions.append(ButtonAction(data: button)) }
-        for button in map.draggableButtonModels { actions.append(DraggableButtonAction(data: button)) }
+        for button in map.buttonModels { actions.append(ButtonAction(data: button, jitter: map.buttonJitter)) }
+        for button in map.draggableButtonModels { actions.append(DraggableButtonAction(data: button, jitter: map.buttonJitter)) }
         for mouse in map.mouseAreaModel { actions.append(CameraAction(data: mouse)) }
         for joystick in map.joystickModel {
-            if JoystickModel.isAnalog(joystick) { actions.append(ContinuousJoystickAction(data: joystick)) }
-            else { actions.append(JoystickAction(data: joystick)) }
+            if JoystickModel.isAnalog(joystick) { actions.append(ContinuousJoystickAction(data: joystick, jitter: map.joystickJitter)) }
+            else { actions.append(JoystickAction(data: joystick, jitter: map.joystickJitter)) }
         }
         for gesture in map.gestureModels { actions.append(GestureAction(data: gesture)) }
         cursorHideNecessary =

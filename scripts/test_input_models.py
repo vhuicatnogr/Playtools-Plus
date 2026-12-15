@@ -312,6 +312,13 @@ do {
     try expect(savedJitter.tapJitter, "enabled tap jitter survives a roundtrip")
     try expect(close(sparseOptions.sensitivityX, 1) && close(sparseOptions.deadzone, 0.12), "sparse options default")
 
+    let jitterProfile = try decode(KeymappingData.self, ["buttonJitter": "none", "joystickJitter": "high"])
+    let savedProfile = try JSONDecoder().decode(KeymappingData.self, from: JSONEncoder().encode(jitterProfile))
+    try expect(savedProfile.buttonJitter == JitterLevel.none && savedProfile.joystickJitter == .high,
+               "explicitly disabled button jitter and stick jitter survive a profile roundtrip")
+    try expect(empty.buttonJitter == nil && empty.joystickJitter == .none,
+               "legacy profiles keep individual button behavior and instant joystick response")
+
     let sparseMacro = try decode(MacroStep.self, ["kind": "wait"])
     try expect(sparseMacro.kind == .wait && sparseMacro.delayMS == 0 && sparseMacro.durationMS == 120,
                "sparse macro steps receive timing defaults")
@@ -444,6 +451,17 @@ do {
     mouse.deadzone = 0.5
     let quietMouse = InputResponse.mouseVector(x: 5, y: 0, options: mouse)
     try expect(close(quietMouse.dx, 0) && close(quietMouse.dy, 0), "mouse deadzone suppresses small deltas")
+    let stickTarget = CGPoint(x: 10, y: 0)
+    let stickMidway = InputResponse.stickTransition(from: .zero, to: stickTarget, progress: 0.5,
+                                                  bend: 0.08, center: .zero, radius: 10)
+    try expect(stickMidway.x > 0 && stickMidway.x < 10 && stickMidway.y > 0,
+               "stick approaches the target through a bent path")
+    let stickSettled = InputResponse.stickTransition(from: .zero, to: stickTarget, progress: 1.2,
+                                                   bend: 0.08, center: .zero, radius: 10)
+    try expect(stickSettled == stickTarget, "stick finishes on its exact target")
+    let stickEdge = InputResponse.stickTransition(from: CGPoint(x: 10, y: 0), to: CGPoint(x: 10, y: 10),
+                                                progress: 0.5, bend: -0.08, center: .zero, radius: 10)
+    try expect(hypot(stickEdge.x, stickEdge.y) <= 10.000001, "stick path stays within its radius")
     let boundedLower = InputResponse.bounded(CGPoint(x: -100, y: 9999))
     let boundedUpper = InputResponse.bounded(CGPoint(x: 9999, y: -100))
     try expect(close(boundedLower.x, 31) && close(boundedLower.y, 764), "touch bounds clamp to safe rect with one-point inset")

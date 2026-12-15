@@ -7,6 +7,28 @@ enum ResponseCurve: String, Codable, CaseIterable { case linear, exponential }
 enum GestureKind: String, Codable, CaseIterable { case swipe, pinch, tapChain }
 enum GestureEasing: String, Codable, CaseIterable { case linear, easeInOut, easeOut }
 
+enum JitterLevel: String, Codable, CaseIterable {
+    case none, low, medium, high
+
+    var buttonRadiusFraction: CGFloat {
+        switch self {
+        case .none: return 0
+        case .low: return 0.25
+        case .medium: return 0.55
+        case .high: return 1
+        }
+    }
+
+    var joystickTransitionDuration: TimeInterval {
+        switch self {
+        case .none: return 0
+        case .low: return 0.045
+        case .medium: return 0.085
+        case .high: return 0.14
+        }
+    }
+}
+
 struct InputOptions: Codable {
     var triggerMode: TriggerMode = .hold
     var tapJitter = false

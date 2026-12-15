@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-final class EditorInspector: UIVisualEffectView {
+final class EditorInspector: UIView {
     var floatingOffset = CGPoint.zero
     var isPresented = false
     func close() {
@@ -13,11 +13,11 @@ final class EditorInspector: UIVisualEffectView {
     private let stack = UIStackView()
     private var expandedMacroStep: Int? = 0
     init() {
-        super.init(effect: nil)
-        EditorGlassStyle.configurePanel(self, radius: 24)
+        super.init(frame: .zero)
+        EditorStyle.configurePanel(self)
         scroll.indicatorStyle = .white
         scroll.keyboardDismissMode = .interactive
-        contentView.addSubview(scroll)
+        addSubview(scroll)
         scroll.addSubview(stack)
         stack.axis = .vertical
         stack.spacing = 10
@@ -31,7 +31,7 @@ final class EditorInspector: UIVisualEffectView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layoutSubviews() {
         super.layoutSubviews()
-        scroll.frame = contentView.bounds
+        scroll.frame = bounds
     }
     func refresh() {
         if editor.view?.isEditingText == true { return }
@@ -39,9 +39,9 @@ final class EditorInspector: UIVisualEffectView {
         guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
         let title = UILabel()
-        title.text = "CONTROL INSPECTOR  ·  Drag to move"
+        title.text = "Control settings"
         title.font = .systemFont(ofSize: 12, weight: .bold)
-        title.textColor = EditorGlassStyle.text
+        title.textColor = EditorStyle.text
         title.isUserInteractionEnabled = true
         title.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
         stack.addArrangedSubview(title)
@@ -88,14 +88,6 @@ final class EditorInspector: UIVisualEffectView {
             segment(names, selected: triggers.firstIndex(of: options.triggerMode) ?? 1) { index in
                 var updated = selected.editableOptions
                 updated.triggerMode = triggers[index]
-                selected.editableOptions = updated
-            }
-        }
-        if selected is ButtonModel && !options.layerSwitcher {
-            addLabel("Tap location")
-            segment(["Center", "Jitter"], selected: options.tapJitter ? 1 : 0) { index in
-                var updated = selected.editableOptions
-                updated.tapJitter = index == 1
                 selected.editableOptions = updated
             }
         }
@@ -242,7 +234,7 @@ final class EditorInspector: UIVisualEffectView {
         }
         let examples = UIButton(type: .system)
         examples.setTitle("Start from an example…", for: .normal)
-        EditorGlassStyle.styleButton(examples, prominent: true)
+        EditorStyle.styleButton(examples, prominent: true)
         examples.showsMenuAsPrimaryAction = true
         examples.menu = UIMenu(children: ["Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in"].map { name in
             UIAction(title: name) { [weak self] _ in self?.loadMacroExample(name, model: model) }
@@ -253,7 +245,7 @@ final class EditorInspector: UIVisualEffectView {
             let header = UIButton(type: .system)
             header.setTitle("\(index + 1). \(title)  ·  \(step.delayMS) ms delay  ·  \(step.durationMS) ms", for: .normal)
             header.contentHorizontalAlignment = .leading
-            EditorGlassStyle.styleButton(header, prominent: expandedMacroStep == index)
+            EditorStyle.styleButton(header, prominent: expandedMacroStep == index)
             header.addAction(UIAction { [weak self] _ in
                 guard let self = self else { return }
                 self.expandedMacroStep = self.expandedMacroStep == index ? nil : index
@@ -309,7 +301,7 @@ final class EditorInspector: UIVisualEffectView {
             for (title, operation) in changes {
                 let button = UIButton(type: .system)
                 button.setTitle(title, for: .normal)
-                EditorGlassStyle.styleButton(button)
+                EditorStyle.styleButton(button)
                 switch operation {
                 case -1: button.isEnabled = index > 0
                 case 1: button.isEnabled = index + 1 < steps.count
@@ -344,7 +336,7 @@ final class EditorInspector: UIVisualEffectView {
         }
         let add = UIButton(type: .system)
         add.setTitle("+ Add a step", for: .normal)
-        EditorGlassStyle.styleButton(add, prominent: true)
+        EditorStyle.styleButton(add, prominent: true)
         add.showsMenuAsPrimaryAction = true
         add.menu = UIMenu(children: MacroStepKind.allCases.map { kind in
             UIAction(title: kind == .tap ? "Tap / Hold" : kind.rawValue.capitalized) { [weak self] _ in
@@ -411,7 +403,7 @@ final class EditorInspector: UIVisualEffectView {
         let label = UILabel()
         label.attributedText = NSAttributedString(string: title.uppercased(), attributes: [
             .font: UIFont.systemFont(ofSize: 11, weight: .bold),
-            .foregroundColor: EditorGlassStyle.accent, .kern: 1.2
+            .foregroundColor: EditorStyle.accent, .kern: 1.2
         ])
         stack.addArrangedSubview(label)
         addLabel(detail)
@@ -426,7 +418,7 @@ final class EditorInspector: UIVisualEffectView {
         let label = UILabel()
         label.text = text
         label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = EditorGlassStyle.mutedText
+        label.textColor = EditorStyle.mutedText
         label.numberOfLines = 0
         stack.addArrangedSubview(label)
     }
@@ -437,7 +429,7 @@ final class EditorInspector: UIVisualEffectView {
         row.spacing = 8
         row.alignment = .center
         let slider = UISlider()
-        slider.minimumTrackTintColor = EditorGlassStyle.accent
+        slider.minimumTrackTintColor = EditorStyle.accent
         slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.10)
         slider.thumbTintColor = .white
         slider.minimumValue = Float(limits.lowerBound)
@@ -447,8 +439,8 @@ final class EditorInspector: UIVisualEffectView {
         field.text = integer ? String(Int(value)) : String(format: "%.3f", Double(value))
         field.borderStyle = .roundedRect
         field.backgroundColor = UIColor.white.withAlphaComponent(0.065)
-        field.textColor = EditorGlassStyle.text
-        field.tintColor = EditorGlassStyle.accent
+        field.textColor = EditorStyle.text
+        field.tintColor = EditorStyle.accent
         field.keyboardType = .decimalPad
         field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         field.widthAnchor.constraint(equalToConstant: 72).isActive = true
@@ -482,19 +474,19 @@ final class EditorInspector: UIVisualEffectView {
         field.text = value
         field.borderStyle = .roundedRect
         field.backgroundColor = UIColor.white.withAlphaComponent(0.065)
-        field.textColor = EditorGlassStyle.text
-        field.tintColor = EditorGlassStyle.accent
+        field.textColor = EditorStyle.text
+        field.tintColor = EditorStyle.accent
         field.addAction(UIAction { [weak field] _ in changed(field?.text ?? value) }, for: .editingChanged)
         stack.addArrangedSubview(field)
     }
     private func segment(_ names: [String], selected: Int, changed: @escaping (Int) -> Void) {
         let control = UISegmentedControl(items: names)
         control.selectedSegmentIndex = selected
-        control.selectedSegmentTintColor = EditorGlassStyle.accent.withAlphaComponent(0.25)
+        control.selectedSegmentTintColor = EditorStyle.accent.withAlphaComponent(0.25)
         control.backgroundColor = UIColor.white.withAlphaComponent(0.04)
-        control.setTitleTextAttributes([.foregroundColor: EditorGlassStyle.mutedText,
+        control.setTitleTextAttributes([.foregroundColor: EditorStyle.mutedText,
                                        .font: UIFont.systemFont(ofSize: 10, weight: .semibold)], for: .normal)
-        control.setTitleTextAttributes([.foregroundColor: EditorGlassStyle.text], for: .selected)
+        control.setTitleTextAttributes([.foregroundColor: EditorStyle.text], for: .selected)
         control.addAction(UIAction { [weak control] _ in
             guard let control = control, control.selectedSegmentIndex >= 0 else { return }
             changed(control.selectedSegmentIndex)
@@ -507,7 +499,7 @@ final class EditorInspector: UIVisualEffectView {
     private func action(_ title: String, handler: @escaping () -> Void) {
         let control = UIButton(type: .system)
         control.setTitle(title, for: .normal)
-        EditorGlassStyle.styleButton(control)
+        EditorStyle.styleButton(control)
         control.addAction(UIAction { _ in handler() }, for: .touchUpInside)
         stack.addArrangedSubview(control)
     }

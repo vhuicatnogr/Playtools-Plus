@@ -1,66 +1,55 @@
 import UIKit
 import UniformTypeIdentifiers
 
-enum EditorGlassStyle {
-    static let accent = UIColor(red: 0.35, green: 0.88, blue: 1, alpha: 1)
-    static let secondary = UIColor(red: 0.70, green: 0.63, blue: 1, alpha: 1)
-    static let text = UIColor(white: 0.98, alpha: 1)
-    static let mutedText = UIColor(white: 0.82, alpha: 0.85)
+enum EditorStyle {
+    static let accent = UIColor.systemBlue
+    static let secondary = UIColor.systemPink
+    static let text = UIColor.white
+    static let mutedText = UIColor(white: 0.78, alpha: 1)
 
-    static func configurePanel(_ panel: UIVisualEffectView, radius: CGFloat = 22) {
-        if #available(iOS 26.0, macCatalyst 26.0, *) {
-            panel.effect = UIGlassEffect(style: .clear)
-        } else {
-            panel.effect = UIBlurEffect(style: .systemUltraThinMaterialDark)
-        }
-        panel.backgroundColor = .clear
-        panel.layer.cornerRadius = radius
-        panel.layer.cornerCurve = .continuous
-        panel.layer.borderWidth = 0.75
-        panel.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+    static func configurePanel(_ panel: UIView) {
+        panel.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        panel.layer.cornerRadius = 8
+        panel.layer.borderWidth = 1
+        panel.layer.borderColor = UIColor(white: 0.25, alpha: 1).cgColor
         panel.clipsToBounds = true
     }
 
     static func styleButton(_ button: UIButton, prominent: Bool = false) {
-        var configuration = UIButton.Configuration.tinted()
-        configuration.baseForegroundColor = prominent ? accent : text
-        configuration.baseBackgroundColor = (prominent ? accent : UIColor.white).withAlphaComponent(prominent ? 0.16 : 0.07)
+        var configuration = UIButton.Configuration.plain()
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var attributes = incoming
-            attributes.font = UIFont.systemFont(ofSize: 11, weight: .semibold)
+            attributes.font = UIFont.systemFont(ofSize: 11, weight: .medium)
             return attributes
         }
-        configuration.background.cornerRadius = 10
-        configuration.background.strokeWidth = 0.5
-        configuration.background.strokeColor = UIColor.white.withAlphaComponent(0.14)
+        configuration.background.cornerRadius = 5
+        configuration.cornerStyle = .fixed
+        configuration.baseForegroundColor = text
         button.configuration = configuration
-        button.titleLabel?.font = .systemFont(ofSize: 11, weight: .semibold)
+        button.titleLabel?.font = .systemFont(ofSize: 11, weight: .medium)
         button.configurationUpdateHandler = { control in
             guard var current = control.configuration else { return }
             let active = control.isSelected || control.isHighlighted
-            if control.isEnabled {
-                current.baseForegroundColor = active ? accent : (prominent ? accent : text)
-                current.baseBackgroundColor = active ? accent.withAlphaComponent(0.22) :
-                    (prominent ? accent : UIColor.white).withAlphaComponent(prominent ? 0.16 : 0.07)
-                current.background.strokeColor = active ? accent.withAlphaComponent(0.55) : UIColor.white.withAlphaComponent(0.14)
-            } else {
-                current.baseForegroundColor = mutedText.withAlphaComponent(0.35)
-                current.baseBackgroundColor = UIColor.white.withAlphaComponent(0.025)
-                current.background.strokeColor = UIColor.white.withAlphaComponent(0.06)
-            }
+            current.baseForegroundColor = control.isEnabled ? text : mutedText.withAlphaComponent(0.5)
+            current.background.backgroundColor = active || prominent
+                ? accent.withAlphaComponent(active ? 0.64 : 0.46)
+                : UIColor(white: 0.22, alpha: 1)
             control.configuration = current
         }
+        button.setNeedsUpdateConfiguration()
     }
 }
 
-final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, UIDragInteractionDelegate {
+final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragInteractionDelegate {
     let layerHoldSwitch = UISwitch()
     private let titleBar = UILabel()
     private let captureLabel = UILabel()
     private let cancelBinding = UIButton(type: .system)
     private var folded = false
     var preferredHeight: CGFloat { folded ? 34 : 190 }
+    private let buttonJitterMenu = UIButton(type: .system)
+    private let joystickJitterMenu = UIButton(type: .system)
     private let profileButton = UIButton(type: .system)
     private weak var testButton: UIButton?
     private weak var cursorShortcutButton: UIButton?
@@ -76,35 +65,35 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     private var collapsed = false
     private let primitiveNames = ["Tap Button", "WASD Joystick", "Mouse-Look Aim", "Swipe Arc", "Pinch Zoom", "Macro sequence", "Layer Switcher"]
     init() {
-        super.init(effect: nil)
-        EditorGlassStyle.configurePanel(self)
+        super.init(frame: .zero)
+        EditorStyle.configurePanel(self)
         rows.axis = .vertical
         rows.distribution = .fillEqually
         rows.spacing = 7
-        contentView.addSubview(rows)
-        titleBar.text = "PLAYTOOLS  /  INPUT STUDIO     ·     Drag to move · Double-click to fold"
-        titleBar.textColor = EditorGlassStyle.text
+        addSubview(rows)
+        titleBar.text = "PlayTools Plus"
+        titleBar.textColor = EditorStyle.text
         titleBar.font = .systemFont(ofSize: 11, weight: .bold)
         titleBar.isUserInteractionEnabled = true
-        titleBar.accessibilityLabel = "PlayTools Input Studio"
+        titleBar.accessibilityLabel = "PlayTools Plus editor"
         titleBar.accessibilityHint = "Drag to reposition. Double-click to collapse or expand."
         titleBar.lineBreakMode = .byTruncatingTail
         titleBar.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
         let fold = UITapGestureRecognizer(target: self, action: #selector(foldPanel))
         fold.numberOfTapsRequired = 2
         titleBar.addGestureRecognizer(fold)
-        contentView.addSubview(titleBar)
+        addSubview(titleBar)
         captureLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        captureLabel.textColor = EditorGlassStyle.mutedText
-        contentView.addSubview(captureLabel)
+        captureLabel.textColor = EditorStyle.mutedText
+        addSubview(captureLabel)
         cancelBinding.setTitle("Cancel", for: .normal)
-        EditorGlassStyle.styleButton(cancelBinding)
-        EditorGlassStyle.styleButton(profileButton, prominent: true)
-        layers.selectedSegmentTintColor = EditorGlassStyle.accent.withAlphaComponent(0.24)
+        EditorStyle.styleButton(cancelBinding)
+        EditorStyle.styleButton(profileButton, prominent: true)
+        layers.selectedSegmentTintColor = EditorStyle.accent.withAlphaComponent(0.24)
         layers.backgroundColor = UIColor.white.withAlphaComponent(0.045)
-        layers.setTitleTextAttributes([.foregroundColor: EditorGlassStyle.mutedText, .font: UIFont.systemFont(ofSize: 11, weight: .medium)], for: .normal)
-        layers.setTitleTextAttributes([.foregroundColor: EditorGlassStyle.text, .font: UIFont.systemFont(ofSize: 11, weight: .semibold)], for: .selected)
-        layerHoldSwitch.onTintColor = EditorGlassStyle.accent.withAlphaComponent(0.75)
+        layers.setTitleTextAttributes([.foregroundColor: EditorStyle.mutedText, .font: UIFont.systemFont(ofSize: 11, weight: .medium)], for: .normal)
+        layers.setTitleTextAttributes([.foregroundColor: EditorStyle.text, .font: UIFont.systemFont(ofSize: 11, weight: .semibold)], for: .selected)
+        layerHoldSwitch.onTintColor = EditorStyle.accent.withAlphaComponent(0.75)
         cancelBinding.addAction(UIAction { _ in
             if editor.captureShortcut != nil {
                 editor.captureShortcut = nil
@@ -114,12 +103,17 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
                 editor.removeControl()
             }
         }, for: .touchUpInside)
-        contentView.addSubview(cancelBinding)
+        addSubview(cancelBinding)
         profileButton.showsMenuAsPrimaryAction = true
         let first = UIStackView()
         first.spacing = 10
         first.alignment = .center
         first.addArrangedSubview(profileButton)
+        for menu in [buttonJitterMenu, joystickJitterMenu] {
+            EditorStyle.styleButton(menu)
+            menu.showsMenuAsPrimaryAction = true
+            first.addArrangedSubview(menu)
+        }
         first.addArrangedSubview(button("Duplicate profile") { [weak self] in self?.askName("Duplicate profile") { keymap.duplicateProfile(name: $0); editor.reloadControls() } })
         first.addArrangedSubview(button("Import JSON") { [weak self] in self?.pick("json") })
         first.addArrangedSubview(button("Export JSON") { [weak self] in self?.exportJSON() })
@@ -154,7 +148,7 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
         second.addArrangedSubview(button("Layer hotkey") { [weak self] in self?.capture("layer") })
         let holdLabel = UILabel()
         holdLabel.text = "Hold"
-        holdLabel.textColor = EditorGlassStyle.mutedText
+        holdLabel.textColor = EditorStyle.mutedText
         holdLabel.font = .systemFont(ofSize: 12)
         second.addArrangedSubview(holdLabel)
         layerHoldSwitch.addAction(UIAction { [weak self] _ in
@@ -180,10 +174,10 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
         palette.addArrangedSubview(button("Palette ▾") { [weak self] in self?.collapsed.toggle(); self?.filterPalette() })
         search.placeholder = "Find control"
         search.accessibilityLabel = "Find control"
-        search.textColor = EditorGlassStyle.text
+        search.textColor = EditorStyle.text
         search.font = .systemFont(ofSize: 12)
         search.backgroundColor = UIColor.white.withAlphaComponent(0.055)
-        search.tintColor = EditorGlassStyle.accent
+        search.tintColor = EditorStyle.accent
         search.borderStyle = .none
         search.layer.cornerRadius = 10
         search.clipsToBounds = true
@@ -234,7 +228,7 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     private func button(_ title: String, action: @escaping () -> Void) -> UIButton {
         let control = UIButton(type: .system)
         control.setTitle(title, for: .normal)
-        EditorGlassStyle.styleButton(control, prominent: title == "Save & close" || title == "Preview selected")
+        EditorStyle.styleButton(control, prominent: title == "Save & close" || title == "Preview selected")
         control.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return control
     }
@@ -281,7 +275,7 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
     }
     func refresh() {
         refreshToggleStates()
-        captureLabel.textColor = editor.captureShortcut != nil || editor.pendingInput != nil ? EditorGlassStyle.accent : EditorGlassStyle.mutedText
+        captureLabel.textColor = editor.captureShortcut != nil || editor.pendingInput != nil ? EditorStyle.accent : EditorStyle.mutedText
         if let shortcut = editor.captureShortcut {
             let name = shortcut == "mouseActivation" ? "mouse activation" : shortcut
             captureLabel.text = "Press a key for the \(name) shortcut"
@@ -297,6 +291,8 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
             UIAction(title: name) { _ in editor.saveButtons(); keymap.selectProfile(at: index); editor.reloadControls() }
         })
         let map = keymap.currentKeymap
+        updateJitterMenu(buttonJitterMenu, title: "Button jitter", level: map.buttonJitter)
+        updateJitterMenu(joystickJitterMenu, title: "Stick jitter", level: map.joystickJitter)
         let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] } ?? "Off"
         cursorShortcutButton?.setTitle("Cursor hotkey: \(cursorKey)", for: .normal)
         layerIDs = [nil] + map.layers.map { Optional($0.id) }
@@ -314,6 +310,22 @@ final class AdvancedEditorChrome: UIVisualEffectView, UIDocumentPickerDelegate, 
         }
         profileButton.accessibilityValue = editor.testMode ? "Test mode enabled: no game touches" : "Edit mode"
     }
+    private func updateJitterMenu(_ menu: UIButton, title: String, level: JitterLevel?) {
+        menu.setTitle("\(title): \(level?.rawValue.capitalized ?? "Legacy")", for: .normal)
+        menu.menu = UIMenu(title: title, children: JitterLevel.allCases.map { choice in
+            UIAction(title: choice.rawValue.capitalized, state: choice == level ? .on : .off) { [weak self, weak menu] _ in
+                guard let self = self, let menu = menu else { return }
+                editor.saveButtons()
+                var map = keymap.currentKeymap
+                if menu === self.buttonJitterMenu { map.buttonJitter = choice }
+                else { map.joystickJitter = choice }
+                keymap.currentKeymap = map
+                editor.scheduleTestRefresh()
+                self.refresh()
+            }
+        })
+    }
+
     @objc private func selectLayer() {
         guard layerIDs.indices.contains(layers.selectedSegmentIndex) else { return }
         editor.selectLayer(layerIDs[layers.selectedSegmentIndex])
