@@ -1,7 +1,90 @@
 import GameController
 import UIKit
 
+struct EditorBindingEntry {
+    let title: String
+    let reveal: () -> Void
+}
+
 extension EditorController {
+    func bindingConflicts() -> [(key: String, entries: [EditorBindingEntry])] {
+        var bindings: [String: [EditorBindingEntry]] = [:]
+        func add(_ key: String?, title: String, reveal: @escaping () -> Void) {
+            guard let key = key, !key.isEmpty else { return }
+            bindings[key, default: []].append(EditorBindingEntry(title: title, reveal: reveal))
+        }
+        func name(_ code: Int, fallback: String) -> String {
+            KeyCodeNames.keyCodes[code] ?? fallback
+        }
+        let map = keymap.currentKeymap
+        let layerIDs = Set(map.layers.map(\.id))
+        for (index, control) in controls.enumerated() where control !== pendingInput {
+            func addControl(_ key: String?, _ kind: String, target: ControlElement) {
+                let title = String(format: editorText("%@ #%d"), editorText(kind), Int32(index + 1))
+                add(key, title: title) { [weak target, weak self] in
+                    guard let target = target, let self = self else { return }
+                    self.view.revealControl(target)
+                }
+            }
+            switch control {
+            case let button as ButtonModel:
+                let options = button.editableOptions
+                if options.layerSwitcher {
+                    guard let targetID = options.layerTargetID, layerIDs.contains(targetID) else { continue }
+                }
+                addControl(name(button.data.keyCode, fallback: button.data.keyName),
+                           options.layerSwitcher ? "Layer Switcher" : "Tap Button", target: button)
+            case let drag as DraggableButtonModel:
+                if !drag.editableOptions.layerSwitcher {
+                    addControl(name(drag.data.keyCode, fallback: drag.data.keyName), "Drag Button", target: drag)
+                }
+            case let mouse as MouseAreaModel:
+                addControl(mouse.data.activationKey, "Mouse-Look Aim", target: mouse)
+            case let gesture as GestureElementModel:
+                addControl(name(gesture.data.keyCode, fallback: gesture.data.keyName), "Gesture", target: gesture)
+            case let stick as JoystickModel where !JoystickModel.isAnalog(stick.data):
+                let directions = ["Joystick up", "Joystick down", "Joystick left", "Joystick right"]
+                for (child, direction) in zip(stick.joystickButtons, directions) {
+                    addControl(KeyCodeNames.keyCodes[child.data.keyCode], direction, target: child)
+                }
+            default: break
+            }
+        }
+        add(map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }, title: editorText("Cursor hotkey")) {
+            [weak self] in self?.view.chrome.capture("cursor")
+        }
+        add(map.hudToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }, title: editorText("HUD hotkey")) {
+            [weak self] in self?.view.chrome.capture("hud")
+        }
+        for layer in map.layers {
+            let title = String(format: editorText("Layer hotkey: %@"), layer.name)
+            add(layer.hotkey.flatMap { KeyCodeNames.keyCodes[$0] }, title: title) { [weak self] in
+                guard let self = self else { return }
+                if keymap.activeLayerID != layer.id { self.selectLayer(layer.id) }
+                self.view.chrome.capture("layer")
+            }
+        }
+        // Layer-switcher controls also receive shortcuts from outside the active layer.
+        let otherLayers: [(String?, String, [Button])] = [(nil, editorText("Default"), map.buttonModels)] +
+            map.layers.map { ($0.id, $0.name, $0.buttonModels) }
+        for (id, layerName, buttons) in otherLayers where id != map.activeLayerID {
+            for (index, button) in buttons.enumerated() where button.options?.layerSwitcher == true {
+                guard let targetID = button.options?.layerTargetID, layerIDs.contains(targetID) else { continue }
+                let title = String(format: editorText("Layer Switcher in %@ #%d"), layerName, Int32(index + 1))
+                add(name(button.keyCode, fallback: button.keyName), title: title) { [weak self] in
+                    guard let self = self else { return }
+                    self.selectLayer(id)
+                    let controls = self.controls.compactMap { $0 as? ButtonModel }
+                    if controls.indices.contains(index) { self.view.revealControl(controls[index]) }
+                }
+            }
+        }
+        return bindings.keys.sorted().compactMap { key in
+            guard let entries = bindings[key], entries.count > 1 else { return nil }
+            return (key, entries)
+        }
+    }
+
     var selectedEditingControl: ControlElement? {
         if let child = focusedControl as? ChildButtonModel { return child.parent.button.model }
         return focusedControl
@@ -21,8 +104,9 @@ extension EditorController {
             }
             saveButtons()
             if target == "layer" {
-                keymap.updateLayerShortcut(id: keymap.currentKeymap.activeLayerID, hotkey: code,
-                                           hold: view.chrome.layerHoldSwitch.isOn)
+                let map = keymap.currentKeymap
+                let layer = map.layers.first { $0.id == map.activeLayerID }
+                keymap.updateLayerShortcut(id: layer?.id, hotkey: code, hold: layer?.holdModifier ?? false)
             } else {
                 var map = keymap.currentKeymap
                 if target == "cursor" {
@@ -51,6 +135,7 @@ extension EditorController {
     }
     func reloadControls() {
         finishInputCapture()
+        view.dragHistory.removeAllActions()
         controls.forEach { $0.remove() }
         controls.removeAll()
         focusedControl = nil
@@ -163,7 +248,7 @@ extension EditorController {
         finishInputCapture()
         addButton(point)
         pendingInput = focusedControl
-        pendingInput?.button.setTitle("Press input", for: .normal)
+        pendingInput?.button.setTitle(editorText("Press input"), for: .normal)
         motionStartedAt = 0
         motionDistance = 0
         view.refreshChrome()
@@ -198,8 +283,8 @@ extension EditorController {
             return true
         }
         choosingJoystick = true
-        let dialog = UIAlertController(title: "Use W for…", message: nil, preferredStyle: .alert)
-        dialog.addAction(UIAlertAction(title: "WASD joystick", style: .default) { [weak self, weak pending] _ in
+        let dialog = UIAlertController(title: editorText("Use W for…"), message: nil, preferredStyle: .alert)
+        dialog.addAction(UIAlertAction(title: editorText("WASD Joystick"), style: .default) { [weak self, weak pending] _ in
             guard let self = self, let pending = pending, self.pendingInput === pending else { return }
             let point = pending.button.center
             self.focusedControl = pending
@@ -207,13 +292,13 @@ extension EditorController {
             self.addJoystick(point)
             self.view.refreshSelection()
         })
-        dialog.addAction(UIAlertAction(title: "Simple W button", style: .default) { [weak self, weak pending] _ in
+        dialog.addAction(UIAlertAction(title: editorText("Simple W button"), style: .default) { [weak self, weak pending] _ in
             guard let self = self, let pending = pending, self.pendingInput === pending else { return }
             pending.setKey(code: code)
             self.finishInputCapture()
             self.view.refreshSelection()
         })
-        dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+        dialog.addAction(UIAlertAction(title: editorText("Cancel"), style: .cancel) { [weak self] _ in
             self?.choosingJoystick = false
         })
         view.parentViewController?.present(dialog, animated: true)

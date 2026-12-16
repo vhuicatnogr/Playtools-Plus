@@ -223,6 +223,7 @@ final class Keymapping {
         locked {
             let source = activeKeymap
             var layer = InputLayer(name: name)
+            layer.cursorMode = source.layers.first { $0.id == source.activeLayerID }?.cursorMode
             layer.buttonModels = source.buttonModels
             layer.draggableButtonModels = source.draggableButtonModels
             layer.joystickModel = source.joystickModel
@@ -250,10 +251,27 @@ final class Keymapping {
         }
     }
 
+    func updateLayerCursor(id: String, mode: LayerCursorMode) {
+        locked {
+            var map = cachedMap
+            guard let index = map.layers.firstIndex(where: { $0.id == id }) else { return }
+            map.layers[index].cursorMode = mode == .inherit ? nil : mode
+            currentKeymap = map
+        }
+    }
+
     // Called before ordinary keyboard handlers so layer hotkeys cannot leave old touches held.
     @discardableResult
-    func handleShortcut(key: String, pressed: Bool) -> Bool {
+    func handleShortcut(key: String, pressed: Bool, isRepeat: Bool) -> Bool {
         locked {
+            if !pressed && pressedShortcuts.contains(key) {
+                pressedShortcuts.remove(key)
+                if heldLayers.contains(where: { $0.key == key }) {
+                    heldLayers.removeAll { $0.key == key }
+                    changed()
+                }
+                return true
+            }
             let allButtons = cachedMap.buttonModels + cachedMap.layers.flatMap { $0.buttonModels }
             if let control = allButtons.first(where: { button in
                 button.options?.layerSwitcher == true &&
@@ -261,34 +279,28 @@ final class Keymapping {
                         KeyCodeNames.keyCodes[button.keyCode]) == key
             }), let target = control.options?.layerTargetID,
                cachedMap.layers.contains(where: { $0.id == target }) {
+                guard pressed && !isRepeat else { return true }
                 return performLayerShortcut(key: key, id: target,
-                    hold: control.options?.triggerMode == .hold, pressed: pressed)
+                    hold: control.options?.triggerMode == .hold)
             }
             guard let layer = cachedMap.layers.first(where: {
                 guard let code = $0.hotkey else { return false }
                 return KeyCodeNames.keyCodes[code] == key
             }) else { return false }
-            return performLayerShortcut(key: key, id: layer.id, hold: layer.holdModifier, pressed: pressed)
+            guard pressed && !isRepeat else { return true }
+            return performLayerShortcut(key: key, id: layer.id, hold: layer.holdModifier)
         }
     }
-    private func performLayerShortcut(key: String, id: String, hold: Bool, pressed: Bool) -> Bool {
-        if pressed {
-            guard pressedShortcuts.insert(key).inserted else { return true }
-            if hold {
-                heldLayers.append((key: key, id: id))
-            } else {
-                var map = cachedMap
-                map.activeLayerID = map.activeLayerID == id ? nil : id
-                currentKeymap = map
-            }
-            changed()
+    private func performLayerShortcut(key: String, id: String, hold: Bool) -> Bool {
+        guard pressedShortcuts.insert(key).inserted else { return true }
+        if hold {
+            heldLayers.append((key: key, id: id))
         } else {
-            pressedShortcuts.remove(key)
-            if heldLayers.contains(where: { $0.key == key }) {
-                heldLayers.removeAll { $0.key == key }
-                changed()
-            }
+            var map = cachedMap
+            map.activeLayerID = map.activeLayerID == id ? nil : id
+            currentKeymap = map
         }
+        changed()
         return true
     }
     func resetHeldLayers() {

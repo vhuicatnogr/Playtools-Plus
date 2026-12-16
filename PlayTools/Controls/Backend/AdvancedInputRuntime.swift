@@ -18,6 +18,10 @@ final class AdvancedInputRuntime {
     private weak var gameWindow: UIWindow?
     private weak var nativeGameWindow: NSObject?
     private var resumeCameraOnFocus = false
+    private var cursorBeforeLayer: ControlModeLiteral?
+    private var appliedLayer: String?
+    private var appliedProfile: URL?
+    private var appliedCursorMode: LayerCursorMode?
 
     func initialize() {
         guard !initialized, settings.keymapping else { return }
@@ -44,6 +48,7 @@ final class AdvancedInputRuntime {
             self?.changeFocus(true, notification: note)
         }
         center.addObserver(forName: .playtoolsKeymapChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.applyLayerCursor()
             self?.refreshHUD()
         }
         center.addObserver(forName: .inputVisualized, object: nil, queue: .main) { [weak self] notification in
@@ -72,6 +77,7 @@ final class AdvancedInputRuntime {
             if resumeCameraOnFocus, !EditorController.shared.editorMode,
                settings.keymapping, mode == .arbitraryClick { mode.set(.cameraRotate) }
             resumeCameraOnFocus = false
+            applyLayerCursor(force: true)
             refreshHUD()
         } else {
             InputRuntimeState.setFocused(false)
@@ -87,7 +93,10 @@ final class AdvancedInputRuntime {
         if mode == .editor && EditorController.shared.view?.isEditingText == true { return false }
         let name = KeyCodeNames.virtualCodes[keycode] ?? "Btn"
         if !(mode == .editor) {
-            if keymap.handleShortcut(key: name, pressed: pressed) { return true }
+            if keymap.handleShortcut(key: name, pressed: pressed, isRepeat: isRepeat) {
+                applyLayerCursor()
+                return true
+            }
             let map = keymap.activeKeymap
             let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
             let hudKey = map.hudToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }
@@ -112,6 +121,32 @@ final class AdvancedInputRuntime {
         }
         return false
     }
+    func applyLayerCursor(force: Bool = false) {
+        guard initialized, InputRuntimeState.acceptsInput, !EditorController.shared.editorMode,
+              !(mode == .editor), !(mode == .textInput) else { return }
+        let map = keymap.activeKeymap
+        let profile = keymap.currentKeymapURL
+        let policy = map.layers.first { $0.id == map.activeLayerID }?.cursorMode ?? .inherit
+        guard force || appliedLayer != map.activeLayerID || appliedProfile != profile ||
+              appliedCursorMode != policy else { return }
+        appliedLayer = map.activeLayerID
+        appliedProfile = profile
+        appliedCursorMode = policy
+
+        if policy == .inherit {
+            if let previous = cursorBeforeLayer {
+                cursorBeforeLayer = nil
+                if !(mode == previous) { mode.set(previous) }
+            }
+            return
+        }
+        if cursorBeforeLayer == nil {
+            cursorBeforeLayer = mode == .off ? .off : mode.cursorHidden() ? .cameraRotate : .arbitraryClick
+        }
+        let next: ControlModeLiteral = policy == .locked ? .cameraRotate : .arbitraryClick
+        if !(mode == next) { mode.set(next) }
+    }
+
     func setTesting(_ enabled: Bool) {
         testing = enabled
         ActionDispatcher.invalidateActions()
@@ -365,6 +400,20 @@ private final class GameplayInputHUD: UIView {
     override func draw(_ rect: CGRect) {
         guard hintMode != 2, let context = UIGraphicsGetCurrentContext() else { return }
         let map = keymap.activeKeymap
+        if let name = map.layers.first(where: { $0.id == map.activeLayerID })?.name {
+            let label = String(format: editorText("Layer: %@"), name) as NSString
+            let labelAttributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: UIColor.white
+            ]
+            let width = min(bounds.width - 24, ceil(label.size(withAttributes: labelAttributes).width) + 16)
+            if width > 16 {
+                let plate = CGRect(x: bounds.midX - width / 2, y: safeAreaInsets.top + 8, width: width, height: 22)
+                UIColor.black.withAlphaComponent(0.65).setFill()
+                UIBezierPath(roundedRect: plate, cornerRadius: 5).fill()
+                label.draw(in: plate.insetBy(dx: 8, dy: 4), withAttributes: labelAttributes)
+            }
+        }
         let alpha: CGFloat = hintMode == 1 ? 0.2 : 0.65
         let attributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.monospacedSystemFont(ofSize: hintMode == 1 ? 10 : 12, weight: .medium),

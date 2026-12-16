@@ -4,6 +4,26 @@ import UniformTypeIdentifiers
 
 class EditorViewController: UIViewController {
     override func loadView() { view = EditorView() }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoDrag))
+        undo.discoverabilityTitle = editorText("Undo move")
+        undo.wantsPriorityOverSystemBehavior = true
+        let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoDrag))
+        redo.discoverabilityTitle = editorText("Redo move")
+        redo.wantsPriorityOverSystemBehavior = true
+        return [undo, redo]
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        guard let view = viewIfLoaded as? EditorView else { return super.canPerformAction(action, withSender: sender) }
+        if action == #selector(undoDrag) { return !view.isEditingText && view.dragHistory.canUndo }
+        if action == #selector(redoDrag) { return !view.isEditingText && view.dragHistory.canRedo }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    @objc private func undoDrag() { (viewIfLoaded as? EditorView)?.undoMove() }
+    @objc private func redoDrag() { (viewIfLoaded as? EditorView)?.undoMove(redo: true) }
 }
 extension UIResponder {
     public var parentViewController: UIViewController? {
@@ -42,8 +62,9 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     let chrome = AdvancedEditorChrome()
     let inspector = EditorInspector()
     var label: UILabel?
-    var gridEnabled = true
-    var snapEnabled = true
+    let dragHistory = UndoManager()
+    var gridEnabled = false
+    var snapEnabled = false
     var centerLines = true
     var guideX: CGFloat?
     var guideY: CGFloat?
@@ -51,6 +72,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     private var handles: [EditorDragHandle] = []
     private weak var draggingControl: ControlElement?
     private var dragOrigin: CGPoint?
+    private var dragStartTransform: KeyModelTransform?
     private var horizontalSnap = EditorSnapAxis()
     private var verticalSnap = EditorSnapAxis()
     var isEditingText: Bool {
@@ -66,6 +88,8 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     }
     init() {
         super.init(frame: screen.screenRect)
+        dragHistory.groupsByEvent = false
+        dragHistory.levelsOfUndo = 50
         backgroundColor = UIColor.black.withAlphaComponent(0.12)
         referenceImage.contentMode = .scaleAspectFit
         referenceImage.isUserInteractionEnabled = false
@@ -129,6 +153,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     }
     func refreshChrome() { chrome.refresh(); setNeedsLayout() }
     func refreshSelection() {
+        chrome.refreshConflicts()
         inspector.refresh()
         handles.forEach { $0.removeFromSuperview() }
         handles.removeAll()
@@ -202,8 +227,13 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     }
     @objc func openControlSettings(_ sender: UITapGestureRecognizer) {
         guard let element = sender.view as? Element else { return }
+        guard let control = element.model else { return }
+        revealControl(control)
+    }
+
+    func revealControl(_ control: ControlElement) {
         editor.finishInputCapture()
-        editor.updateFocus(button: element)
+        editor.updateFocus(button: control.button)
         inspector.isPresented = true
         inspector.refresh()
         setNeedsLayout()
@@ -222,6 +252,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         if sender.state == .began || draggingControl !== control || dragOrigin == nil {
             draggingControl = control
             dragOrigin = control.button.center
+            dragStartTransform = control.editableTransform
             horizontalSnap.reset()
             verticalSnap.reset()
         }
@@ -240,14 +271,25 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
             xAnchors.append(screen.contentRect.minX + ((raw.x - screen.contentRect.minX) / 24).rounded() * 24)
             yAnchors.append(screen.contentRect.minY + ((raw.y - screen.contentRect.minY) / 24).rounded() * 24)
         }
-        let point = CGPoint(x: horizontalSnap.resolve(raw.x, candidates: xAnchors, enabled: snapEnabled),
-                            y: verticalSnap.resolve(raw.y, candidates: yAnchors, enabled: snapEnabled))
-        guideX = horizontalSnap.anchor
-        guideY = verticalSnap.anchor
-        control.move(deltaY: point.y - control.button.center.y, deltaX: point.x - control.button.center.x)
+        let x = horizontalSnap.resolve(raw.x, candidates: xAnchors, enabled: snapEnabled)
+        let y = verticalSnap.resolve(raw.y, candidates: yAnchors, enabled: snapEnabled)
+        guideX = snapEnabled ? horizontalSnap.anchor : nearbyGuide(raw.x, anchors: xAnchors)
+        guideY = snapEnabled ? verticalSnap.anchor : nearbyGuide(raw.y, anchors: yAnchors)
+        control.move(deltaY: y - control.button.center.y, deltaX: x - control.button.center.x)
         if sender.state == .ended || sender.state == .cancelled || sender.state == .failed {
+            if let start = dragStartTransform {
+                if sender.state != .ended {
+                    control.editableTransform = start
+                } else if start != control.editableTransform {
+                    dragHistory.beginUndoGrouping()
+                    registerMove(of: control, to: start)
+                    dragHistory.endUndoGrouping()
+                    chrome.refreshHistory()
+                }
+            }
             draggingControl = nil
             dragOrigin = nil
+            dragStartTransform = nil
             horizontalSnap.reset()
             verticalSnap.reset()
             guideX = nil
@@ -257,6 +299,30 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         editor.scheduleTestRefresh()
         layoutHandles()
         canvas.setNeedsDisplay()
+    }
+
+    private func nearbyGuide(_ value: CGFloat, anchors: [CGFloat]) -> CGFloat? {
+        guard let nearest = anchors.min(by: { abs($0 - value) < abs($1 - value) }),
+              abs(nearest - value) <= 3 else { return nil }
+        return nearest
+    }
+
+    private func registerMove(of control: ControlElement, to transform: KeyModelTransform) {
+        dragHistory.registerUndo(withTarget: control.button) { [weak self] element in
+            guard let self = self, let control = element.model else { return }
+            self.registerMove(of: control, to: control.editableTransform)
+            var position = control.editableTransform
+            position.xCoord = transform.xCoord
+            position.yCoord = transform.yCoord
+            control.editableTransform = position
+            self.refreshSelection()
+        }
+        dragHistory.setActionName(editorText("Move control"))
+    }
+
+    func undoMove(redo: Bool = false) {
+        if redo { dragHistory.redo() } else { dragHistory.undo() }
+        chrome.refreshHistory()
     }
 
     func previewSelected() {

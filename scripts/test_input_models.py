@@ -106,6 +106,7 @@ func decode<T: Decodable>(_ type: T.Type, _ object: [String: Any]) throws -> T {
 func verifyProfile(_ map: KeymappingData) throws {
     try expect(map.layers.count == 1 && map.layers[0].name == "Combat", "layer survives roundtrip")
     try expect(map.layers[0].hotkey == 6 && map.layers[0].holdModifier, "layer shortcut survives")
+    try expect(map.layers[0].cursorMode == .unlocked, "layer cursor policy survives")
     try expect(map.activeLayerID == map.layers[0].id, "active layer identifier survives")
     try expect(map.gestureModels.count == 3, "all gesture kinds survive")
     try expect(map.gestureModels[0].controlPoint == NormalizedPoint(x: 0.4, y: 0.2), "arc control point survives")
@@ -275,6 +276,7 @@ do {
     layer.id = "combat-target"
     layer.hotkey = 6
     layer.holdModifier = true
+    layer.cursorMode = .unlocked
     layer.buttonModels = map.buttonModels
     layer.gestureModels = map.gestureModels
     map.layers = [layer]
@@ -305,6 +307,7 @@ do {
     try expect(roundTrippedCursor.cursorToggleKeyCode == 53, "explicit backtick shortcut survives a roundtrip")
     let sparseLayer = try decode(InputLayer.self, ["name": "Menu"])
     try expect(sparseLayer.buttonModels.isEmpty && sparseLayer.gestureModels.isEmpty && !sparseLayer.holdModifier, "sparse layer decodes")
+    try expect(sparseLayer.cursorMode == nil, "old layers inherit existing cursor behavior")
     let sparseOptions = try decode(InputOptions.self, [:])
     try expect(!sparseOptions.tapJitter, "old button options keep centered taps")
     let jitterOptions = try decode(InputOptions.self, ["tapJitter": true])

@@ -1,5 +1,7 @@
 # PlayTools Plus
 
+[简体中文](README.zh-Hans.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
+
 **An enhanced PlayTools framework for PlayCover.**
 
 PlayTools Plus is a modified version of [PlayTools](https://github.com/PlayCover/PlayTools), designed to expand its input-mapping capabilities and improve the experience of running iOS games on macOS through [PlayCover](https://github.com/PlayCover/PlayCover).
@@ -31,7 +33,8 @@ Organize your keybindings with separate profiles and layers.
 - Create multiple profiles for different games or playstyles.
 - Configure a default layer and additional context layers.
 - Switch between layers using keyboard shortcuts.
-- Use toggle or hold-based layer switching.
+- Choose **Toggle** or **Hold** for each layer hotkey.
+- Choose whether entering a layer locks, unlocks, or leaves the cursor as it is. The startup layer is the layer selected when you save.
 - Duplicate profiles and import or export configurations as JSON.
 
 Context layers allow you to have different controls for different situations without having to recreate your entire keymapping setup.
@@ -44,10 +47,12 @@ The editor provides a visual interface for creating and adjusting controls direc
 
 Features include:
 
-- Glass-inspired translucent panels, soft highlights and clearer selected controls.
+- Compact, movable editing panels.
 - Drag-and-drop control positioning.
 - Resizable controls.
-- Alignment grid and snapping that releases naturally as you keep dragging.
+- Visual alignment guides while dragging. Enable **Grid** and **Snap** separately in the toolbar.
+- Undo and redo control moves with **Command + Z** and **Command + Shift + Z**.
+- Open **Bindings** to find duplicates in the selected layer and conflicts with global shortcuts.
 - Fine positioning with arrow keys.
 - Double-click any control to open its movable settings window.
 - Movable, foldable tools window for profiles, layers, imports and presets.
@@ -107,7 +112,7 @@ This includes:
 
 ### Install the framework
 
-Download the ZIP from a successful **Actions → Build PlayTools** run. Leave it in Downloads and keep it zipped. Quit PlayCover and any games it launched before installing. Use an Apple Silicon Mac with Xcode Command Line Tools (`xcode-select --install` if needed).
+Download the framework ZIP from the **Assets** section of a published [GitHub Release](https://github.com/vhuicatnogr/Playtools-Plus/releases). If a framework asset has yet to be uploaded, download the artifact from a successful **Actions → Build PlayTools** run. Leave the ZIP in Downloads and keep it zipped. Quit PlayCover and any games it launched before installing. Use an Apple Silicon Mac with Xcode Command Line Tools (`xcode-select --install` if needed).
 
 Paste the entire block into Terminal. When it asks for the ZIP, drag the downloaded file into Terminal and press Return, or type its full path. If both PlayCover locations exist, the installer uses your personal Applications folder. Set `PLAYCOVER_APP` in the block if you want to choose a specific copy.
 
@@ -213,7 +218,7 @@ fi
 PLAYTOOLS_INSTALL
 ```
 
-Open PlayCover from Finder, launch the game, and press **Command + K** to check the editor. The installer uses an ad-hoc signature for the modified app. If PlayCover is updated later, it may replace the custom framework.
+Open PlayCover from Finder, launch the game, and press **Command + K**. Open **About** in the editor to check the loaded version and build number. Builds that include a source commit display it there too. Use **Copy diagnostics** if you need to share those details in a bug report. The installer uses an ad-hoc signature for the modified app. If PlayCover is updated later, it may replace the custom framework.
 
 To roll back, quit PlayCover and its games. Replace the app with the copy from the printed backup folder. If that folder contains `PlayTools.framework`, replace the copy in `~/Library/Frameworks` with it too. Otherwise, remove the installed copy from that folder.
 
@@ -242,7 +247,7 @@ The generated framework includes the embedded `AKInterface.bundle`.
 
 The artifact is an unsigned ARM64 Release build. It still requires PlayCover's Mac Catalyst conversion, installation, and signing process.
 
-Build artifacts are retained for 14 days.
+Build artifacts are retained for 14 days. To distribute a build directly, create a GitHub Release and manually attach the inner `PlayTools.framework.zip` from the successful Actions build.
 
 For detailed instructions, see [BUILDING.md](docs/BUILDING.md).
 

@@ -40,6 +40,7 @@ public class ModeAutomaton {
 
         if mode == .editor && !EditorController.shared.editorMode {
             mode.set(.cameraRotate)
+            AdvancedInputRuntime.shared.applyLayerCursor(force: true)
             ActionDispatcher.build()
             Toucher.writeLog(logMessage: "editor closed")
         } else if EditorController.shared.editorMode {
@@ -60,5 +61,6 @@ public class ModeAutomaton {
             return
         }
         mode.set(.arbitraryClick)
+        AdvancedInputRuntime.shared.applyLayerCursor(force: true)
     }
 }

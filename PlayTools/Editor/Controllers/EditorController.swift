@@ -108,6 +108,8 @@ class EditorController {
 
     public func removeControl() {
         guard let control = selectedEditingControl else { return }
+        view.dragHistory.removeAllActions(withTarget: control.button)
+        view.chrome.refreshHistory()
         controls.removeAll { $0 === control }
         control.remove()
         if pendingInput === control { finishInputCapture() }

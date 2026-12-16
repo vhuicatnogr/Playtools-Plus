@@ -39,7 +39,7 @@ final class EditorInspector: UIView {
         guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
         let title = UILabel()
-        title.text = "Control settings"
+        title.text = editorText("Control settings")
         title.font = .systemFont(ofSize: 12, weight: .bold)
         title.textColor = EditorStyle.text
         title.isUserInteractionEnabled = true
@@ -73,6 +73,7 @@ final class EditorInspector: UIView {
                     var updated = selected.editableOptions
                     updated.layerTargetID = targets[index].id
                     selected.editableOptions = updated
+                    editor.view.chrome.refreshConflicts()
                 }
             }
             let modes: [TriggerMode] = [.toggle, .hold]
@@ -133,7 +134,7 @@ final class EditorInspector: UIView {
             }
         }
         if let mouse = selected as? MouseAreaModel {
-            section("Activation", detail: mouse.data.activationKey.map { "Hold \($0) while moving the mouse to aim." } ?? "Mouse movement is always active in camera mode.")
+            section("Activation", detail: mouse.data.activationKey.map { String(format: editorText("Hold %@ while moving the mouse to aim."), $0) } ?? "Mouse movement is always active in camera mode.")
             action("Bind an activation key…") {
                 editor.view.endEditing(true)
                 editor.captureShortcut = "mouseActivation"
@@ -144,6 +145,7 @@ final class EditorInspector: UIView {
                 mouse.data.activationKey = nil
                 mouse.button.setTitle(mouse.displayName, for: .normal)
                 self?.refresh()
+                editor.view.chrome.refreshConflicts()
                 editor.scheduleTestRefresh()
             }
             for (name, value, keyPath) in [("Sensitivity X", options.sensitivityX, \InputOptions.sensitivityX),
@@ -205,7 +207,8 @@ final class EditorInspector: UIView {
         let steps = model.data.resolvedMacroSteps
         let cycleMS = steps.reduce(0) { $0 + $1.delayMS + $1.durationMS }
         section("Macro sequence", detail: "One key runs these steps from top to bottom. A delay happens before its step; finger-down time creates a tap or a hold.")
-        addLabel("\(steps.count) steps · \(String(format: "%.2f", Double(cycleMS) / 1000)) seconds per cycle")
+        addLabel(String(format: editorText("%d steps · %.2f seconds per cycle"),
+                        Int32(steps.count), Double(cycleMS) / 1000))
         let modes: [TriggerMode] = [.macro, .hold, .toggle]
         let selectedMode = model.data.resolvedOptions.triggerMode
         segment(["Run once", "Hold key", "Toggle"], selected: modes.firstIndex(of: selectedMode) ?? 0) { [weak self] index in
@@ -233,17 +236,18 @@ final class EditorInspector: UIView {
             }
         }
         let examples = UIButton(type: .system)
-        examples.setTitle("Start from an example…", for: .normal)
+        examples.setTitle(editorText("Start from an example…"), for: .normal)
         EditorStyle.styleButton(examples, prominent: true)
         examples.showsMenuAsPrimaryAction = true
         examples.menu = UIMenu(children: ["Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in"].map { name in
-            UIAction(title: name) { [weak self] _ in self?.loadMacroExample(name, model: model) }
+            UIAction(title: editorText(name)) { [weak self] _ in self?.loadMacroExample(name, model: model) }
         })
         stack.addArrangedSubview(examples)
         for (index, step) in steps.enumerated() {
             let title = step.kind == .tap ? "Tap / Hold" : step.kind.rawValue.capitalized
             let header = UIButton(type: .system)
-            header.setTitle("\(index + 1). \(title)  ·  \(step.delayMS) ms delay  ·  \(step.durationMS) ms", for: .normal)
+            header.setTitle(String(format: editorText("%d. %@ · %d ms delay · %d ms"),
+                                   Int32(index + 1), editorText(title), Int32(step.delayMS), Int32(step.durationMS)), for: .normal)
             header.contentHorizontalAlignment = .leading
             EditorStyle.styleButton(header, prominent: expandedMacroStep == index)
             header.addAction(UIAction { [weak self] _ in
@@ -300,7 +304,7 @@ final class EditorInspector: UIView {
             let changes: [(String, Int)] = [("↑", -1), ("↓", 1), ("Copy", 0), ("Delete", 2)]
             for (title, operation) in changes {
                 let button = UIButton(type: .system)
-                button.setTitle(title, for: .normal)
+                button.setTitle(editorText(title), for: .normal)
                 EditorStyle.styleButton(button)
                 switch operation {
                 case -1: button.isEnabled = index > 0
@@ -335,11 +339,11 @@ final class EditorInspector: UIView {
             stack.addArrangedSubview(operations)
         }
         let add = UIButton(type: .system)
-        add.setTitle("+ Add a step", for: .normal)
+        add.setTitle(editorText("+ Add a step"), for: .normal)
         EditorStyle.styleButton(add, prominent: true)
         add.showsMenuAsPrimaryAction = true
         add.menu = UIMenu(children: MacroStepKind.allCases.map { kind in
-            UIAction(title: kind == .tap ? "Tap / Hold" : kind.rawValue.capitalized) { [weak self] _ in
+            UIAction(title: editorText(kind == .tap ? "Tap / Hold" : kind.rawValue.capitalized)) { [weak self] _ in
                 var sequence = model.data.resolvedMacroSteps
                 guard sequence.count < 128 else { return }
                 var step = MacroStep(kind: kind, point: NormalizedPoint(x: model.data.transform.xCoord,
@@ -401,7 +405,7 @@ final class EditorInspector: UIView {
 
     private func section(_ title: String, detail: String) {
         let label = UILabel()
-        label.attributedText = NSAttributedString(string: title.uppercased(), attributes: [
+        label.attributedText = NSAttributedString(string: editorText(title).uppercased(), attributes: [
             .font: UIFont.systemFont(ofSize: 11, weight: .bold),
             .foregroundColor: EditorStyle.accent, .kern: 1.2
         ])
@@ -416,7 +420,7 @@ final class EditorInspector: UIView {
     }
     private func addLabel(_ text: String) {
         let label = UILabel()
-        label.text = text
+        label.text = editorText(text)
         label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = EditorStyle.mutedText
         label.numberOfLines = 0
@@ -480,7 +484,7 @@ final class EditorInspector: UIView {
         stack.addArrangedSubview(field)
     }
     private func segment(_ names: [String], selected: Int, changed: @escaping (Int) -> Void) {
-        let control = UISegmentedControl(items: names)
+        let control = UISegmentedControl(items: names.map(editorText))
         control.selectedSegmentIndex = selected
         control.selectedSegmentTintColor = EditorStyle.accent.withAlphaComponent(0.25)
         control.backgroundColor = UIColor.white.withAlphaComponent(0.04)
@@ -498,7 +502,7 @@ final class EditorInspector: UIView {
     }
     private func action(_ title: String, handler: @escaping () -> Void) {
         let control = UIButton(type: .system)
-        control.setTitle(title, for: .normal)
+        control.setTitle(editorText(title), for: .normal)
         EditorStyle.styleButton(control)
         control.addAction(UIAction { _ in handler() }, for: .touchUpInside)
         stack.addArrangedSubview(control)

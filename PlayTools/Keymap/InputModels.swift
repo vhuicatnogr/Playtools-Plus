@@ -247,11 +247,16 @@ extension GestureMapping {
     }
 }
 
+enum LayerCursorMode: String, Codable, CaseIterable {
+    case inherit, locked, unlocked
+}
+
 struct InputLayer: Codable, Identifiable {
     var id: String = UUID().uuidString
     var name: String
     var hotkey: Int?
     var holdModifier = false
+    var cursorMode: LayerCursorMode?
     var buttonModels: [Button] = []
     var draggableButtonModels: [Button] = []
     var joystickModel: [Joystick] = []
@@ -259,7 +264,7 @@ struct InputLayer: Codable, Identifiable {
     var gestureModels: [GestureMapping] = []
     init(name: String) { self.name = name }
     enum CodingKeys: String, CodingKey {
-        case id, name, hotkey, holdModifier, buttonModels, draggableButtonModels
+        case id, name, hotkey, holdModifier, cursorMode, buttonModels, draggableButtonModels
         case joystickModel, mouseAreaModel, gestureModels
     }
 }
@@ -271,6 +276,7 @@ extension InputLayer {
         id = try values.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
         hotkey = try values.decodeIfPresent(Int.self, forKey: .hotkey)
         holdModifier = try values.decodeIfPresent(Bool.self, forKey: .holdModifier) ?? false
+        cursorMode = try values.decodeIfPresent(LayerCursorMode.self, forKey: .cursorMode)
         buttonModels = try values.decodeIfPresent([Button].self, forKey: .buttonModels) ?? []
         draggableButtonModels = try values.decodeIfPresent([Button].self, forKey: .draggableButtonModels) ?? []
         joystickModel = try values.decodeIfPresent([Joystick].self, forKey: .joystickModel) ?? []

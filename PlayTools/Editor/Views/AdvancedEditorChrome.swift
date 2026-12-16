@@ -1,6 +1,14 @@
 import UIKit
 import UniformTypeIdentifiers
 
+private final class PlayToolsResources: NSObject {}
+
+private let editorResources = Bundle(for: PlayToolsResources.self)
+
+func editorText(_ text: String) -> String {
+    editorResources.localizedString(forKey: text, value: text, table: "Playtools")
+}
+
 enum EditorStyle {
     static let accent = UIColor.systemBlue
     static let secondary = UIColor.systemPink
@@ -42,7 +50,6 @@ enum EditorStyle {
 }
 
 final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragInteractionDelegate {
-    let layerHoldSwitch = UISwitch()
     private let titleBar = UILabel()
     private let captureLabel = UILabel()
     private let cancelBinding = UIButton(type: .system)
@@ -53,7 +60,13 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     private let profileButton = UIButton(type: .system)
     private weak var testButton: UIButton?
     private weak var cursorShortcutButton: UIButton?
-    private let layers = UISegmentedControl(items: ["Default"])
+    private weak var layerShortcutButton: UIButton?
+    private weak var undoButton: UIButton?
+    private weak var redoButton: UIButton?
+    private let layerModeButton = UIButton(type: .system)
+    private let layerCursorButton = UIButton(type: .system)
+    private let conflictsButton = UIButton(type: .system)
+    private let layers = UISegmentedControl(items: [editorText("Default")])
     private let search = UISearchTextField(frame: .zero)
     private let palette = UIStackView()
     private let rows = UIStackView()
@@ -76,24 +89,25 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         titleBar.font = .systemFont(ofSize: 11, weight: .bold)
         titleBar.isUserInteractionEnabled = true
         titleBar.accessibilityLabel = "PlayTools Plus editor"
-        titleBar.accessibilityHint = "Drag to reposition. Double-click to collapse or expand."
+        titleBar.accessibilityHint = editorText("Drag to reposition. Double-click to collapse or expand.")
         titleBar.lineBreakMode = .byTruncatingTail
         titleBar.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
         let fold = UITapGestureRecognizer(target: self, action: #selector(foldPanel))
         fold.numberOfTapsRequired = 2
         titleBar.addGestureRecognizer(fold)
         addSubview(titleBar)
+        captureLabel.adjustsFontSizeToFitWidth = true
+        captureLabel.minimumScaleFactor = 0.75
         captureLabel.font = .systemFont(ofSize: 11, weight: .medium)
         captureLabel.textColor = EditorStyle.mutedText
         addSubview(captureLabel)
-        cancelBinding.setTitle("Cancel", for: .normal)
+        cancelBinding.setTitle(editorText("Cancel"), for: .normal)
         EditorStyle.styleButton(cancelBinding)
         EditorStyle.styleButton(profileButton, prominent: true)
         layers.selectedSegmentTintColor = EditorStyle.accent.withAlphaComponent(0.24)
         layers.backgroundColor = UIColor.white.withAlphaComponent(0.045)
         layers.setTitleTextAttributes([.foregroundColor: EditorStyle.mutedText, .font: UIFont.systemFont(ofSize: 11, weight: .medium)], for: .normal)
         layers.setTitleTextAttributes([.foregroundColor: EditorStyle.text, .font: UIFont.systemFont(ofSize: 11, weight: .semibold)], for: .selected)
-        layerHoldSwitch.onTintColor = EditorStyle.accent.withAlphaComponent(0.75)
         cancelBinding.addAction(UIAction { _ in
             if editor.captureShortcut != nil {
                 editor.captureShortcut = nil
@@ -113,6 +127,16 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
             EditorStyle.styleButton(menu)
             menu.showsMenuAsPrimaryAction = true
             first.addArrangedSubview(menu)
+        }
+        let undo = button("Undo move") { editor.view.undoMove() }
+        let redo = button("Redo move") { editor.view.undoMove(redo: true) }
+        undoButton = undo
+        redoButton = redo
+        let about = button("About") { [weak self] in self?.showAbout() }
+        EditorStyle.styleButton(conflictsButton)
+        conflictsButton.showsMenuAsPrimaryAction = true
+        for item in [about, conflictsButton, undo, redo] {
+            first.addArrangedSubview(item)
         }
         first.addArrangedSubview(button("Duplicate profile") { [weak self] in self?.askName("Duplicate profile") { keymap.duplicateProfile(name: $0); editor.reloadControls() } })
         first.addArrangedSubview(button("Import JSON") { [weak self] in self?.pick("json") })
@@ -145,19 +169,14 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         second.addArrangedSubview(layers)
         second.addArrangedSubview(button("+ Layer") { [weak self] in self?.askName("New layer") { editor.saveButtons(); keymap.addLayer(name: $0); editor.reloadControls() } })
         second.addArrangedSubview(button("Duplicate layer") { [weak self] in self?.askName("Duplicate layer") { editor.saveButtons(); keymap.duplicateLayer(name: $0); editor.reloadControls() } })
-        second.addArrangedSubview(button("Layer hotkey") { [weak self] in self?.capture("layer") })
-        let holdLabel = UILabel()
-        holdLabel.text = "Hold"
-        holdLabel.textColor = EditorStyle.mutedText
-        holdLabel.font = .systemFont(ofSize: 12)
-        second.addArrangedSubview(holdLabel)
-        layerHoldSwitch.addAction(UIAction { [weak self] _ in
-            guard let self = self else { return }
-            let map = keymap.currentKeymap
-            let shortcut = map.layers.first { $0.id == map.activeLayerID }?.hotkey
-            keymap.updateLayerShortcut(id: map.activeLayerID, hotkey: shortcut, hold: self.layerHoldSwitch.isOn)
-        }, for: .valueChanged)
-        second.addArrangedSubview(layerHoldSwitch)
+        let layerShortcut = button("Layer hotkey") { [weak self] in self?.capture("layer") }
+        layerShortcutButton = layerShortcut
+        second.addArrangedSubview(layerShortcut)
+        for setting in [layerModeButton, layerCursorButton] {
+            EditorStyle.styleButton(setting)
+            setting.showsMenuAsPrimaryAction = true
+            second.addArrangedSubview(setting)
+        }
         let cursorShortcut = button("Cursor hotkey") { [weak self] in self?.capture("cursor") }
         cursorShortcutButton = cursorShortcut
         second.addArrangedSubview(cursorShortcut)
@@ -172,8 +191,8 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         palette.spacing = 8
         palette.alignment = .center
         palette.addArrangedSubview(button("Palette ▾") { [weak self] in self?.collapsed.toggle(); self?.filterPalette() })
-        search.placeholder = "Find control"
-        search.accessibilityLabel = "Find control"
+        search.placeholder = editorText("Find control")
+        search.accessibilityLabel = editorText("Find control")
         search.textColor = EditorStyle.text
         search.font = .systemFont(ofSize: 12)
         search.backgroundColor = UIColor.white.withAlphaComponent(0.055)
@@ -227,7 +246,7 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     }
     private func button(_ title: String, action: @escaping () -> Void) -> UIButton {
         let control = UIButton(type: .system)
-        control.setTitle(title, for: .normal)
+        control.setTitle(editorText(title), for: .normal)
         EditorStyle.styleButton(control, prominent: title == "Save & close" || title == "Preview selected")
         control.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return control
@@ -278,42 +297,118 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         captureLabel.textColor = editor.captureShortcut != nil || editor.pendingInput != nil ? EditorStyle.accent : EditorStyle.mutedText
         if let shortcut = editor.captureShortcut {
             let name = shortcut == "mouseActivation" ? "mouse activation" : shortcut
-            captureLabel.text = "Press a key for the \(name) shortcut"
+            captureLabel.text = String(format: editorText("Press a key for the %@ shortcut"), editorText(name))
         } else {
             captureLabel.text = editor.pendingInput == nil
-                ? "Click canvas to add · double-click a control for settings"
-                : "Press a key, click, or move the mouse rapidly"
+                ? editorText("Click canvas to add · double-click a control for settings")
+                : editorText("Press a key, click, or move the mouse rapidly")
         }
-        testButton?.setTitle(editor.testMode ? "TEST ON - dry run" : "Test off", for: .normal)
+        testButton?.setTitle(editorText(editor.testMode ? "TEST ON - dry run" : "Test off"), for: .normal)
         testButton?.isSelected = editor.testMode
-        profileButton.setTitle("Profile: \(keymap.currentKeymapName)", for: .normal)
+        profileButton.setTitle(String(format: editorText("Profile: %@"), keymap.currentKeymapName), for: .normal)
         profileButton.menu = UIMenu(children: keymap.profiles.enumerated().map { index, name in
             UIAction(title: name) { _ in editor.saveButtons(); keymap.selectProfile(at: index); editor.reloadControls() }
         })
         let map = keymap.currentKeymap
         updateJitterMenu(buttonJitterMenu, title: "Button jitter", level: map.buttonJitter)
         updateJitterMenu(joystickJitterMenu, title: "Stick jitter", level: map.joystickJitter)
-        let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] } ?? "Off"
-        cursorShortcutButton?.setTitle("Cursor hotkey: \(cursorKey)", for: .normal)
+        let cursorKey = map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] } ?? editorText("Off")
+        cursorShortcutButton?.setTitle(String(format: editorText("Cursor hotkey: %@"), cursorKey), for: .normal)
         layerIDs = [nil] + map.layers.map { Optional($0.id) }
         layers.removeAllSegments()
-        layers.insertSegment(withTitle: "Default", at: 0, animated: false)
+        layers.insertSegment(withTitle: editorText("Default"), at: 0, animated: false)
         for (index, layer) in map.layers.enumerated() {
             let shortcut = layer.hotkey.flatMap { KeyCodeNames.keyCodes[$0] }.map { " [\($0)]" } ?? ""
             layers.insertSegment(withTitle: layer.name + shortcut, at: index + 1, animated: false)
         }
         layers.selectedSegmentIndex = layerIDs.firstIndex(where: { $0 == map.activeLayerID }) ?? 0
-        layerHoldSwitch.isOn = map.layers.first { $0.id == map.activeLayerID }?.holdModifier ?? false
-        layerHoldSwitch.isEnabled = map.activeLayerID != nil
+        refreshLayerSettings(map.layers.first { $0.id == map.activeLayerID })
+        refreshHistory()
+        refreshConflicts()
         for (control, width) in toolbarWidths {
             width.constant = toolbarWidth(for: control)
         }
         profileButton.accessibilityValue = editor.testMode ? "Test mode enabled: no game touches" : "Edit mode"
     }
+    func refreshHistory() {
+        let history = editor.view.dragHistory
+        undoButton?.isEnabled = history.canUndo
+        redoButton?.isEnabled = history.canRedo
+    }
+
+    private func refreshLayerSettings(_ layer: InputLayer?) {
+        layerShortcutButton?.isEnabled = layer != nil
+        layerModeButton.isEnabled = layer != nil
+        layerCursorButton.isEnabled = layer != nil
+        let mode = layer?.holdModifier == true ? "Hold" : "Toggle"
+        layerModeButton.setTitle(String(format: editorText("Layer mode: %@"), editorText(mode)), for: .normal)
+        let cursor = layer?.cursorMode ?? .inherit
+        let cursorTitle = editorText(cursor.rawValue.capitalized)
+        layerCursorButton.setTitle(String(format: editorText("Layer cursor: %@"), cursorTitle), for: .normal)
+        layerModeButton.menu = UIMenu(children: ["Toggle", "Hold"].map { choice in
+            UIAction(title: editorText(choice), state: mode == choice ? .on : .off) { [weak self] _ in
+                guard let layer = layer else { return }
+                let current = keymap.currentKeymap.layers.first { $0.id == layer.id }
+                keymap.updateLayerShortcut(id: layer.id, hotkey: current?.hotkey, hold: choice == "Hold")
+                self?.refresh()
+            }
+        } + [UIAction(title: editorText("Clear layer hotkey"), attributes: layer?.hotkey == nil ? .disabled : []) {
+            [weak self] _ in
+            guard let layer = layer else { return }
+            keymap.updateLayerShortcut(id: layer.id, hotkey: nil, hold: layer.holdModifier)
+            self?.refresh()
+        }])
+        layerCursorButton.menu = UIMenu(children: LayerCursorMode.allCases.map { choice in
+            UIAction(title: editorText(choice.rawValue.capitalized), state: cursor == choice ? .on : .off) { [weak self] _ in
+                guard let layer = layer else { return }
+                keymap.updateLayerCursor(id: layer.id, mode: choice)
+                self?.refresh()
+            }
+        })
+    }
+
+    private func showAbout() {
+        let version = editorResources.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = editorResources.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+        let commit = editorResources.infoDictionary?["PlayToolsSourceCommit"] as? String
+        let ref = commit.flatMap { $0.isEmpty ? nil : String($0.prefix(7)) } ?? editorText("Local build")
+        let app = Bundle.main.bundleIdentifier ?? "—"
+        let system = ProcessInfo.processInfo.operatingSystemVersionString
+        let message = [
+            String(format: editorText("Version %@ · Build %@"), version, build),
+            String(format: editorText("Commit: %@"), ref), app, system
+        ].joined(separator: "\n")
+        let dialog = UIAlertController(title: editorText("About PlayTools Plus"), message: message, preferredStyle: .alert)
+        dialog.addAction(UIAlertAction(title: editorText("Copy diagnostics"), style: .default) { _ in
+            UIPasteboard.general.string = "PlayTools Plus\n" + message + "\n" + editorResources.bundleURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        })
+        dialog.addAction(UIAlertAction(title: editorText("Done"), style: .cancel))
+        parentViewController?.present(dialog, animated: true)
+    }
+
+    func refreshConflicts() {
+        let conflicts = editor.bindingConflicts()
+        let title = conflicts.isEmpty ? editorText("Bindings") :
+            String(format: editorText("Binding conflicts: %d"), Int32(conflicts.count))
+        conflictsButton.setTitle(title, for: .normal)
+        conflictsButton.isSelected = !conflicts.isEmpty
+        let items: [UIMenuElement] = conflicts.map { conflict in
+            UIMenu(title: conflict.key, children: conflict.entries.map { entry in
+                UIAction(title: entry.title, handler: { _ in entry.reveal() })
+            })
+        }
+        conflictsButton.menu = UIMenu(children: items.isEmpty ?
+            [UIAction(title: editorText("No binding conflicts in this layer"), attributes: .disabled) { _ in }] : items)
+        if let item = toolbarWidths.first(where: { $0.control === conflictsButton }) {
+            item.constraint.constant = toolbarWidth(for: conflictsButton)
+        }
+    }
+
     private func updateJitterMenu(_ menu: UIButton, title: String, level: JitterLevel?) {
-        menu.setTitle("\(title): \(level?.rawValue.capitalized ?? "Legacy")", for: .normal)
-        menu.menu = UIMenu(title: title, children: JitterLevel.allCases.map { choice in
-            UIAction(title: choice.rawValue.capitalized, state: choice == level ? .on : .off) { [weak self, weak menu] _ in
+        let levelTitle = editorText(level?.rawValue.capitalized ?? "Legacy")
+        menu.setTitle(String(format: editorText("%@: %@"), editorText(title), levelTitle), for: .normal)
+        menu.menu = UIMenu(title: editorText(title), children: JitterLevel.allCases.map { choice in
+            UIAction(title: editorText(choice.rawValue.capitalized), state: choice == level ? .on : .off) { [weak self, weak menu] _ in
                 guard let self = self, let menu = menu else { return }
                 editor.saveButtons()
                 var map = keymap.currentKeymap
@@ -330,7 +425,7 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         guard layerIDs.indices.contains(layers.selectedSegmentIndex) else { return }
         editor.selectLayer(layerIDs[layers.selectedSegmentIndex])
     }
-    private func capture(_ target: String) {
+    func capture(_ target: String) {
         if target == "layer", keymap.currentKeymap.activeLayerID == nil {
             alert("Select a named layer first. Default is restored when a toggle layer is switched off.")
             return
@@ -366,7 +461,8 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     private func filterPalette() {
         let query = search.text?.lowercased() ?? ""
         for control in primitiveButtons {
-            control.isHidden = collapsed || (!query.isEmpty && !(control.accessibilityIdentifier?.lowercased().contains(query) ?? false))
+            let identifiers = [control.accessibilityIdentifier, control.title(for: .normal)].compactMap { $0 }
+            control.isHidden = collapsed || (!query.isEmpty && !identifiers.contains { $0.lowercased().contains(query) })
         }
     }
     func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
@@ -375,10 +471,10 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     }
     private func askName(_ title: String, completion: @escaping (String) -> Void) {
         editor.saveButtons()
-        let dialog = UIAlertController(title: title, message: nil, preferredStyle: .alert)
-        dialog.addTextField { $0.placeholder = "Name" }
-        dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        dialog.addAction(UIAlertAction(title: "Save", style: .default) { [weak dialog] _ in
+        let dialog = UIAlertController(title: editorText(title), message: nil, preferredStyle: .alert)
+        dialog.addTextField { $0.placeholder = editorText("Name") }
+        dialog.addAction(UIAlertAction(title: editorText("Cancel"), style: .cancel))
+        dialog.addAction(UIAlertAction(title: editorText("Save"), style: .default) { [weak dialog] _ in
             let name = dialog?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !name.isEmpty else { return }
             completion(name)
@@ -430,7 +526,7 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         } catch { alert(error.localizedDescription) }
     }
     private func alert(_ message: String) {
-        let dialog = UIAlertController(title: "PlayTools Editor", message: message, preferredStyle: .alert)
+        let dialog = UIAlertController(title: editorText("PlayTools Editor"), message: editorText(message), preferredStyle: .alert)
         dialog.addAction(UIAlertAction(title: "OK", style: .default))
         parentViewController?.present(dialog, animated: true)
     }

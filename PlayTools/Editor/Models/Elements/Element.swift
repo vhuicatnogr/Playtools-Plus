@@ -2,7 +2,7 @@ import Foundation
 import GameController
 import CoreGraphics
 
-struct KeyModelTransform: Codable {
+struct KeyModelTransform: Codable, Equatable {
     var size: CGFloat
     var xCoord: CGFloat
     var yCoord: CGFloat

@@ -32,7 +32,7 @@ public class EditorKeyboardEventAdapter: KeyboardEventAdapter {
             return false
         }
 
-        if ctrlModified {
+        if ctrlModified && EditorController.shared.captureShortcut == nil {
             if let name = KeyCodeNames.virtualCodes[keycode] {
                 // Setkey by name does not work with all kinds of mapping
                 EditorController.shared.setKey("⌃" + name)

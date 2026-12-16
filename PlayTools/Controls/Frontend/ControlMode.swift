@@ -53,6 +53,7 @@ public class ControlMode: Equatable {
             initializeResizableWindowSupport()
         }
 
+        AdvancedInputRuntime.shared.applyLayerCursor(force: true)
         ActionDispatcher.build()
     }
 
