@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-Hans.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
 
+**[Download PlayTools Plus framework ZIP · Build 35](downloads/PlayTools.framework.zip?raw=true)** · [Installation](#install-the-framework)
+
 **An enhanced PlayTools framework for PlayCover.**
 
 PlayTools Plus is a modified version of [PlayTools](https://github.com/PlayCover/PlayTools), designed to expand its input-mapping capabilities and improve the experience of running iOS games on macOS through [PlayCover](https://github.com/PlayCover/PlayCover).
@@ -112,7 +114,7 @@ This includes:
 
 ### Install the framework
 
-Download the framework ZIP from the **Assets** section of a published [GitHub Release](https://github.com/vhuicatnogr/Playtools-Plus/releases). If a framework asset has yet to be uploaded, download the artifact from a successful **Actions → Build PlayTools** run. Leave the ZIP in Downloads and keep it zipped. Quit PlayCover and any games it launched before installing. Use an Apple Silicon Mac with Xcode Command Line Tools (`xcode-select --install` if needed).
+Download the [PlayTools Plus framework ZIP](downloads/PlayTools.framework.zip?raw=true). Leave the ZIP in Downloads and keep it zipped. Quit PlayCover and any games it launched before installing. Use an Apple Silicon Mac with Xcode Command Line Tools (`xcode-select --install` if needed).
 
 Paste the entire block into Terminal. When it asks for the ZIP, drag the downloaded file into Terminal and press Return, or type its full path. If both PlayCover locations exist, the installer uses your personal Applications folder. Set `PLAYCOVER_APP` in the block if you want to choose a specific copy.
 

@@ -2,6 +2,8 @@
 
 [English](README.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
 
+**[下载 PlayTools Plus 框架 ZIP · 构建 35](downloads/PlayTools.framework.zip?raw=true)** · [安装说明](#安装框架)
+
 **适用于 PlayCover 的增强版 PlayTools 框架**
 
 PlayTools Plus 基于 [PlayTools](https://github.com/PlayCover/PlayTools)，扩展了 [PlayCover](https://github.com/PlayCover/PlayCover) 在 macOS 上运行 iOS 游戏时的输入映射功能。你可以自定义控件、切换配置和键位层，并在游戏画面上直接编辑和预览键位。
@@ -42,7 +44,7 @@ PlayTools Plus 基于 [PlayTools](https://github.com/PlayCover/PlayTools)，扩�
 ### 安装框架
 
 1. 在 Apple 芯片 Mac 上安装 Xcode 命令行工具。如果还没安装，请在终端运行 `xcode-select --install`。
-2. 在 [GitHub Releases](https://github.com/vhuicatnogr/Playtools-Plus/releases) 的 **Assets** 中下载已发布的框架 ZIP。如果尚未上传框架附件，请从 **Actions → Build PlayTools** 的成功运行中下载 `PlayTools-framework-unsigned` 构建产物。将下载的 ZIP 保留在「下载」文件夹中。
+2. [下载 PlayTools Plus 框架 ZIP](downloads/PlayTools.framework.zip?raw=true)。将下载的 ZIP 保留在「下载」文件夹中。
 3. 退出 PlayCover 和通过它启动的游戏。
 4. 将下面整段命令粘贴到终端运行。出现 ZIP 路径提示时，把下载的文件拖入终端并按回车，也可以直接输入完整路径。若两个「应用程序」文件夹中都有 PlayCover，安装程序优先使用个人文件夹中的版本。也可以编辑下面的 `PLAYCOVER_APP` 来指定位置。
 
