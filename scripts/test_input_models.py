@@ -174,7 +174,7 @@ func verifyMacroScheduler() throws {
         try expect(Toucher.peakTouchCount == 2 && Toucher.activeCount == 0, "pinch is two-finger and every step releases")
     }
     let open = NormalizedPoint(x: 0.2, y: 0.3)
-    let close = NormalizedPoint(x: 0.9, y: 0.1)
+    let closeButton = NormalizedPoint(x: 0.9, y: 0.1)
     let shop = "shop"
     let inDefault = MacroLayerCondition(layerID: nil)
     let inShop = MacroLayerCondition(layerID: shop)
@@ -184,8 +184,8 @@ func verifyMacroScheduler() throws {
     buy.macroSteps = [
         MacroStep(kind: .tap, point: open, durationMS: 32, condition: inDefault),
         MacroStep(kind: .layer, point: open, durationMS: 0, condition: inDefault, targetLayerID: shop),
-        MacroStep(kind: .tap, point: close, durationMS: 32, condition: inShop),
-        MacroStep(kind: .layer, point: close, durationMS: 0, condition: inShop)
+        MacroStep(kind: .tap, point: closeButton, durationMS: 32, condition: inShop),
+        MacroStep(kind: .layer, point: closeButton, durationMS: 0, condition: inShop)
     ]
     let restored = try JSONDecoder().decode(GestureMapping.self, from: JSONEncoder().encode(buy))
     try expect(restored.availableInAllLayers == true && restored.macroSteps(for: nil).last?.targetLayerID == shop,
@@ -206,7 +206,7 @@ func verifyMacroScheduler() throws {
             try expect(target == (layer == nil ? shop : nil) && pendingTouchCount == 0,
                        "each branch releases its tap before switching layers")
             let starts = Toucher.snapshot().filter { $0.phase == .began }
-            try expect(starts.map(\.point) == [(layer == nil ? open : close).cgPoint],
+            try expect(starts.map(\.point) == [(layer == nil ? open : closeButton).cgPoint],
                        "each press taps exactly its branch's point")
         }
     }
