@@ -19,6 +19,15 @@ enum JitterLevel: String, Codable, CaseIterable {
         }
     }
 
+    var joystickFlickAngle: CGFloat {
+        switch self {
+        case .none: return 0
+        case .low: return .pi / 120
+        case .medium: return .pi / 52
+        case .high: return .pi / 30
+        }
+    }
+
     var joystickTransitionDuration: TimeInterval {
         switch self {
         case .none: return 0
@@ -27,6 +36,10 @@ enum JitterLevel: String, Codable, CaseIterable {
         case .high: return 0.14
         }
     }
+}
+
+enum DragButtonGeometry {
+    static func triggerDiameter(in dragDiameter: CGFloat) -> CGFloat { dragDiameter / 3 }
 }
 
 struct InputOptions: Codable {
@@ -108,7 +121,20 @@ struct TapStep: Codable {
 }
 
 enum MacroStepKind: String, Codable, CaseIterable {
-    case tap, wait, swipe, pinch
+    case tap, wait, swipe, pinch, layer, cursor, stop
+
+    var usesTouch: Bool { self == .tap || self == .swipe || self == .pinch }
+    var endsSequence: Bool { self == .layer || self == .cursor || self == .stop }
+}
+
+struct MacroLayerCondition: Codable {
+    // A missing identifier represents the Default layer.
+    var layerID: String?
+    var inverted = false
+
+    func matches(_ activeLayerID: String?) -> Bool {
+        (layerID == activeLayerID) != inverted
+    }
 }
 
 struct MacroStep: Codable {
@@ -120,9 +146,13 @@ struct MacroStep: Codable {
     var easing: GestureEasing = .easeInOut
     var pinchStartRadius: CGFloat = 0.04
     var pinchEndRadius: CGFloat = 0.12
+    var condition: MacroLayerCondition?
+    var targetLayerID: String?
+    var cursorMode: LayerCursorMode?
 
     enum CodingKeys: String, CodingKey {
         case kind, point, endPoint, delayMS, durationMS, easing, pinchStartRadius, pinchEndRadius
+        case condition, targetLayerID, cursorMode
     }
 
     var isValid: Bool {
@@ -130,7 +160,7 @@ struct MacroStep: Codable {
         let coordinatesValid = points.allSatisfy {
             $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y)
         }
-        let minimumDuration = kind == .wait ? 0 : 16
+        let minimumDuration = kind.usesTouch ? 16 : 0
         return coordinatesValid && (0...60000).contains(delayMS) &&
             (minimumDuration...60000).contains(durationMS) &&
             pinchStartRadius.isFinite && pinchEndRadius.isFinite &&
@@ -150,6 +180,9 @@ extension MacroStep {
         easing = try values.decodeIfPresent(GestureEasing.self, forKey: .easing) ?? .easeInOut
         pinchStartRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchStartRadius) ?? 0.04
         pinchEndRadius = try values.decodeIfPresent(CGFloat.self, forKey: .pinchEndRadius) ?? 0.12
+        condition = try values.decodeIfPresent(MacroLayerCondition.self, forKey: .condition)
+        targetLayerID = try values.decodeIfPresent(String.self, forKey: .targetLayerID)
+        cursorMode = try values.decodeIfPresent(LayerCursorMode.self, forKey: .cursorMode)
         guard isValid else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Macro coordinates, duration, delay or pinch radii are invalid"))
@@ -184,6 +217,7 @@ struct GestureMapping: BaseElement, Identifiable {
     var macroSteps: [MacroStep] = []
     var repeatCount: Int = 1
     var loops = false
+    var availableInAllLayers: Bool?
     var options: InputOptions?
 
     init(kind: GestureKind, transform: KeyModelTransform) {
@@ -197,6 +231,11 @@ struct GestureMapping: BaseElement, Identifiable {
         return defaults
     }
     // Older profiles used tapSteps. Resolve them lazily so loading does not rewrite user files.
+    func macroSteps(for activeLayerID: String?) -> [MacroStep] {
+        let eligible = resolvedMacroSteps.filter { $0.condition?.matches(activeLayerID) ?? true }
+        return eligible.firstIndex(where: { $0.kind.endsSequence }).map { Array(eligible[...$0]) } ?? eligible
+    }
+
     var resolvedMacroSteps: [MacroStep] {
         if !macroSteps.isEmpty { return macroSteps }
         if !tapSteps.isEmpty {
@@ -212,7 +251,7 @@ struct GestureMapping: BaseElement, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, keyCode, keyName, transform, kind, endPoint, controlPoint
         case durationMS, easing, pinchStartRadius, pinchEndRadius, tapSteps, options
-        case macroSteps, repeatCount, loops
+        case macroSteps, repeatCount, loops, availableInAllLayers
     }
 }
 
@@ -234,6 +273,7 @@ extension GestureMapping {
         macroSteps = try values.decodeIfPresent([MacroStep].self, forKey: .macroSteps) ?? []
         repeatCount = try values.decodeIfPresent(Int.self, forKey: .repeatCount) ?? 1
         loops = try values.decodeIfPresent(Bool.self, forKey: .loops) ?? false
+        availableInAllLayers = try values.decodeIfPresent(Bool.self, forKey: .availableInAllLayers)
         options = try values.decodeIfPresent(InputOptions.self, forKey: .options)
         guard (16...60000).contains(durationMS), tapSteps.count <= 128, macroSteps.count <= 128,
               (1...64).contains(repeatCount),

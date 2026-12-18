@@ -50,6 +50,18 @@ extension EditorController {
             default: break
             }
         }
+        if map.activeLayerID != nil {
+            for gesture in map.gestureModels where gesture.kind == .tapChain && gesture.availableInAllLayers == true {
+                add(name(gesture.keyCode, fallback: gesture.keyName), title: editorText("Macro in Default layer")) { [weak self] in
+                    guard let self = self else { return }
+                    self.selectLayer(nil)
+                    if let control = self.controls.compactMap({ $0 as? GestureElementModel })
+                        .first(where: { $0.data.id == gesture.id }) {
+                        self.view.revealControl(control)
+                    }
+                }
+            }
+        }
         add(map.cursorToggleKeyCode.flatMap { KeyCodeNames.keyCodes[$0] }, title: editorText("Cursor hotkey")) {
             [weak self] in self?.view.chrome.capture("cursor")
         }

@@ -23,7 +23,7 @@ Supported controls include:
 - **Mouse Look** – Control in-game cameras using mouse movement.
 - **Swipes** – Simulate touchscreen swipes with customizable paths.
 - **Pinch Gestures** – Simulate two-finger pinch and zoom gestures.
-- **Macro sequences** – Combine taps/holds, waits, swipes and pinches with per-step timing, easing, reordering, examples and finite or continuous repeats.
+- **Macro sequences** – Arrange taps, waits, swipes, pinches, layer switches, and cursor actions. Use layer conditions for one-key open/close sequences. See the [menu macro setup](docs/INPUT_GUIDE.md#use-one-key-to-open-and-close-a-menu).
 - **Draggable Controls** – Position and configure controls directly over the game.
 
 ### Profiles and Context Layers

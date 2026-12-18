@@ -46,6 +46,13 @@ enum InputResponse {
         return CGPoint(x: center.x + x * radius / distance, y: center.y + y * radius / distance)
     }
 
+    static func stickFlick(around point: CGPoint, center: CGPoint, angle: CGFloat) -> CGPoint {
+        let dx = point.x - center.x
+        let dy = point.y - center.y
+        return CGPoint(x: center.x + dx * cos(angle) - dy * sin(angle),
+                       y: center.y + dx * sin(angle) + dy * cos(angle))
+    }
+
     static func bounded(_ point: CGPoint) -> CGPoint {
         let rect = screen.contentRect.insetBy(dx: 1, dy: 1)
         return CGPoint(x: min(rect.maxX, max(rect.minX, point.x)),
@@ -63,6 +70,7 @@ class ButtonAction: Action {
     private var tapSerial: UInt64 = 0
     private var activePoint: CGPoint?
     var point: CGPoint { CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY) }
+    var jitterDiameter: CGFloat { max(12, transform.size.absoluteSize) }
 
     init(data: Button, jitter: JitterLevel?) {
         transform = data.transform
@@ -104,7 +112,7 @@ class ButtonAction: Action {
     func startingPoint() -> CGPoint {
         guard jitter != .none else { return point }
         let center = point
-        let radius = max(12, transform.size.absoluteSize) / 2 * jitter.buttonRadiusFraction
+        let radius = jitterDiameter / 2 * jitter.buttonRadiusFraction
         let playable = screen.contentRect
         // Reject points outside the playable area to keep edge buttons inside the game.
         for _ in 0..<32 {
@@ -124,6 +132,8 @@ class ButtonAction: Action {
 }
 
 final class DraggableButtonAction: ButtonAction {
+    override var jitterDiameter: CGFloat { DragButtonGeometry.triggerDiameter(in: super.jitterDiameter) }
+
     private var releasePoint = CGPoint.zero
     private var temporarilyHidden = false
     override func update(pressed: Bool) {
@@ -170,6 +180,8 @@ class ContinuousJoystickAction: Action {
     private var transitionStarted: CFTimeInterval = 0
     private var transitionOrigin = CGPoint.zero
     private var transitionBend: CGFloat = 0
+    private var nextFlickAt: CFTimeInterval = 0
+    private var flickAngle: CGFloat = 0
     private let jitter: JitterLevel
     var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
     var radius: CGFloat { data.transform.size.absoluteSize / 2 }
@@ -234,29 +246,56 @@ class ContinuousJoystickAction: Action {
         guard id != nil else { return }
         targetPosition = point
         transitionOrigin = renderedPosition
-        transitionBend = CGFloat.random(in: -1...1) * 0.08 * jitter.buttonRadiusFraction
+        let side: CGFloat = Bool.random() ? 1 : -1
+        transitionBend = side * CGFloat.random(in: 0.6...1) * jitter.joystickFlickAngle
         transitionStarted = CACurrentMediaTime()
+        nextFlickAt = transitionStarted + jitter.joystickTransitionDuration + Double.random(in: 0.18...0.45)
+        flickAngle = 0
         transitionGeneration = InputRuntimeState.generation
-        if transitionTick == nil { scheduleTransitionTick() }
+        transitionTick?.cancel()
+        scheduleTransitionTick()
     }
 
-    private func scheduleTransitionTick() {
+    private func scheduleTransitionTick(after delay: TimeInterval = 0.012) {
         let tick = DispatchWorkItem { [weak self] in self?.advanceTransition() }
         transitionTick = tick
-        PlayInput.touchQueue.asyncAfter(deadline: .now() + .milliseconds(12), execute: tick)
+        PlayInput.touchQueue.asyncAfter(deadline: .now() + delay, execute: tick)
     }
 
     private func advanceTransition() {
         transitionTick = nil
         guard transitionGeneration == InputRuntimeState.generation, id != nil else { return }
-        let elapsed = CACurrentMediaTime() - transitionStarted
-        let progress = CGFloat(elapsed / jitter.joystickTransitionDuration)
-        renderedPosition = InputResponse.bounded(InputResponse.stickTransition(
-            from: transitionOrigin, to: targetPosition, progress: progress,
-            bend: transitionBend, center: center, radius: radius
-        ))
-        move(renderedPosition)
-        if progress < 1, id != nil { scheduleTransitionTick() }
+        let now = CACurrentMediaTime()
+        let progress = CGFloat((now - transitionStarted) / jitter.joystickTransitionDuration)
+        let point: CGPoint
+        if progress < 1 {
+            point = InputResponse.stickTransition(from: transitionOrigin, to: targetPosition,
+                progress: progress, bend: transitionBend, center: center, radius: radius)
+        } else {
+            if now >= nextFlickAt {
+                if flickAngle == 0 {
+                    let side: CGFloat = Bool.random() ? 1 : -1
+                    flickAngle = side * CGFloat.random(in: 0.45...1) * jitter.joystickFlickAngle
+                    nextFlickAt = now + 0.035
+                } else {
+                    flickAngle = 0
+                    nextFlickAt = now + Double.random(in: 0.18...0.45)
+                }
+            }
+            point = InputResponse.stickFlick(around: targetPosition, center: center, angle: flickAngle)
+        }
+        let bounded = InputResponse.bounded(point)
+        if bounded != renderedPosition {
+            renderedPosition = bounded
+            move(bounded)
+        }
+        if id != nil {
+            if progress < 1 || (flickAngle == 0 && bounded != InputResponse.bounded(targetPosition)) {
+                scheduleTransitionTick()
+            } else {
+                scheduleTransitionTick(after: max(0, nextFlickAt - now))
+            }
+        }
     }
 
     private func move(_ point: CGPoint) {

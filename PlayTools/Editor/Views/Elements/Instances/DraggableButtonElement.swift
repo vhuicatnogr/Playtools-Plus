@@ -14,7 +14,7 @@ class DraggableButtonElement: Element {
         guard let child = (model as? DraggableButtonModel)?.childButton?.button else {
             return
         }
-        let buttonSize = frame.width / 3
+        let buttonSize = DragButtonGeometry.triggerDiameter(in: frame.width)
         let coord = (frame.width - buttonSize) / 2
         child.frame = CGRect(x: coord, y: coord, width: buttonSize, height: buttonSize)
         child.layer.cornerRadius = 0.5 * child.bounds.size.width

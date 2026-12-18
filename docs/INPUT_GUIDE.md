@@ -20,9 +20,9 @@ Select a layer in the floating tools window. A layer hotkey can either toggle th
 
 Click empty canvas space to create a button immediately, then press its input. W offers a WASD joystick or a simple W button. Rapid movement of at least 90 points within 0.3 seconds while awaiting input converts the provisional button to a mouse-look area. The floating tools panel has a **Cancel** button. Escape, backtick, Fn, Control, and Option can be mapped. A mapped key takes priority over the cursor shortcut during gameplay. The palette in the movable tools window also provides buttons, WASD joysticks, mouse-look areas, swipes, pinch gestures and tap chains. Double-click a control to open its movable settings window and edit its normalized position, size and supported options. Close it with Done. Drag controls on the canvas, resize with the handles, enable the alignment grid and snapping, or use the arrow keys for fine adjustment. Text fields retain normal keyboard entry while focused.
 
-Button trigger modes include Hold, Tap and Toggle. In the first row of the editor toolbar, **Button jitter** applies to all touch buttons in the profile, including draggable buttons. **None** starts each touch at the center. **Low**, **Medium**, and **High** sample within 25%, 55%, and 100% of the button radius. A draggable button then follows the normal drag behavior. Older profiles can show **Legacy** until you select a level, so their existing individual button settings still work.
+Button trigger modes include Hold, Tap and Toggle. In the first row of the editor toolbar, **Button jitter** applies to all touch buttons in the profile. On a draggable button, the sampled area is the small inner trigger circle. **None** starts each touch at the center. **Low**, **Medium**, and **High** sample within 25%, 55%, and 100% of the button radius. A draggable button then follows the normal drag behavior. Older profiles can show **Legacy** until you select a level, so their existing individual button settings still work.
 
-**Stick jitter** applies to all joysticks in the profile. **None** keeps the original response. The other levels ease toward the requested position with a small, varying sideways bend. Higher levels take longer to settle. Releasing the input ends the touch immediately.
+**Stick jitter** applies to all joysticks in the profile. **None** keeps the original response. The other levels bend the transition toward the target and add short, randomly timed sideways flicks while you hold a direction. The flick preserves the target's distance from the joystick center. Releasing the input ends the touch immediately.
 
 Compound sequences use a gesture mapping. Joystick options include deadzone, linear or exponential response, walk radius, sprint threshold and sprint key. Keyboard diagonals are normalized to avoid a faster diagonal; the default sprint modifier is left Shift. Mouse-look options provide separate X/Y sensitivity, acceleration and an edge margin for lifting and re-centering the virtual drag before reaching the content boundary.
 
@@ -54,6 +54,17 @@ A macro runs an ordered list of touch actions from one binding. Existing tap cha
 6. Choose **Preview selected** to inspect the full sequence without sending touches to the game. Previews use the finite repeat count even when Continuous is selected. Save with Command-K, then try the binding in a safe game menu.
 
 For example, a Tap / Hold at X=0.5, Y=0.5 with 80 ms finger-down time, a 350 ms Wait, and a 300 ms Swipe from (0.5, 0.5) to (0.7, 0.5) presses the center, pauses, then drags right. Steps run sequentially; each touch ends before the next step begins. A pinch uses two simultaneous fingers within its step.
+
+### Use one key to open and close a menu
+
+1. Open the in-game editor, add a named layer such as **Shop**, and set its **Layer cursor** to **Unlocked**. Leave the layer hotkey unset.
+2. Select **Default**. Place a **Macro sequence** control over the game's Buy icon and bind it to a free key such as **B**.
+3. Double-click the control. Under **Start from an example…**, choose **Open and close a menu → Shop**. The example enables **All layers** and adds four blocks.
+4. The first two blocks run **If layer is Default**. They tap Buy then switch to Shop. The last two run **If layer is Shop**. They tap the close icon then switch to Default.
+5. For each tap block, use **Pick start on canvas** or enter the normalized **Start X/Y** coordinates. The example starts with the opening tap at the macro's location and the closing tap near the top-right. Position both taps over the actual buttons. To look up the close button's coordinates, open the shop manually before opening the editor, or use a reference screenshot.
+6. Save with **Default** selected. Press **B** to open the shop and unlock the pointer. Press it again to close and restore the cursor state from before entering Shop.
+
+Use **Run when** on any block for **Always**, **If layer is…**, or **Unless layer is…**. Conditions use the layer at the start of the sequence. **Switch layer**, **Set cursor**, and **Stop sequence** finish the current sequence, including repeats. A layer switch uses that layer's cursor policy. PlayTools evaluates its own layer state and uses the coordinates you set for game buttons.
 
 Use the editor's test/preview controls to inspect touch trajectories and vectors. Editor preview is visual and must not send touches to a live game. Gameplay touch feedback and profile hints are displayed by a separate pass-through HUD. Window focus loss, minimization, backgrounding, editor transitions and disabling keymapping release active touches.
 

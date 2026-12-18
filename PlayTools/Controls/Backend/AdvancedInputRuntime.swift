@@ -147,6 +147,21 @@ final class AdvancedInputRuntime {
         if !(mode == next) { mode.set(next) }
     }
 
+    func applyMacroCommand(_ step: MacroStep, generation: UInt64) {
+        DispatchQueue.main.async {
+            guard generation == InputRuntimeState.generation, InputRuntimeState.acceptsInput,
+                  settings.keymapping, !EditorController.shared.editorMode,
+                  !(mode == .editor), !(mode == .textInput) else { return }
+            if step.kind == .layer {
+                keymap.selectLayer(id: step.targetLayerID)
+                self.applyLayerCursor(force: true)
+            } else if step.kind == .cursor {
+                let next: ControlModeLiteral = step.cursorMode == .locked ? .cameraRotate : .arbitraryClick
+                if !(mode == next) { mode.set(next) }
+            }
+        }
+    }
+
     func setTesting(_ enabled: Bool) {
         testing = enabled
         ActionDispatcher.invalidateActions()
@@ -161,7 +176,8 @@ final class AdvancedInputRuntime {
     func previewGesture(_ gesture: GestureMapping) {
         PlayInput.touchQueue.async {
             self.previews.forEach { $0.invalidate() }
-            let action = GestureAction(data: gesture, register: false, preview: true)
+            let action = GestureAction(data: gesture, register: false, preview: true,
+                                       activeLayer: { keymap.activeLayerID })
             self.previews = [action]
             action.update(pressed: true)
         }
@@ -199,6 +215,8 @@ final class AdvancedInputRuntime {
 final class GestureAction: Action {
     private let data: GestureMapping
     private let preview: Bool
+    private let activeLayer: () -> String?
+    private let applyCommand: ((MacroStep, UInt64) -> Void)?
     private var timer: DispatchSourceTimer?
     private var ids: [Int?] = [nil, nil]
     private var positions = [CGPoint.zero, CGPoint.zero]
@@ -213,9 +231,13 @@ final class GestureAction: Action {
 
     private var triggerMode: TriggerMode { data.resolvedOptions.triggerMode }
 
-    init(data: GestureMapping, register: Bool = true, preview: Bool = false) {
+    init(data: GestureMapping, register: Bool = true, preview: Bool = false,
+         activeLayer: @escaping () -> String? = { nil },
+         applyCommand: ((MacroStep, UInt64) -> Void)? = nil) {
         self.data = data
         self.preview = preview
+        self.activeLayer = activeLayer
+        self.applyCommand = applyCommand
         if register {
             let key = data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
                 (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName)
@@ -247,7 +269,7 @@ final class GestureAction: Action {
         stepIndex = 0
         stepStarted = nil
         if data.kind == .tapChain {
-            steps = data.resolvedMacroSteps
+            steps = data.macroSteps(for: activeLayer())
         } else {
             let kind: MacroStepKind = data.kind == .pinch ? .pinch : .swipe
             steps = [MacroStep(kind: kind,
@@ -277,6 +299,13 @@ final class GestureAction: Action {
         let step = steps[stepIndex]
         if stepStarted == nil {
             guard now >= stepReadyAt else { return }
+            if step.kind.endsSequence {
+                finish()
+                if !preview && !Toucher.simulationOnly && step.kind != .stop {
+                    applyCommand?(step, generation)
+                }
+                return
+            }
             stepStarted = now
             begin(step)
         }
@@ -286,7 +315,7 @@ final class GestureAction: Action {
         let progress = eased(raw, curve: step.easing)
         let origin = step.point.cgPoint
         switch step.kind {
-        case .tap, .wait:
+        case .tap, .wait, .layer, .cursor, .stop:
             break
         case .swipe:
             let end = (step.endPoint ?? step.point).cgPoint
@@ -317,7 +346,7 @@ final class GestureAction: Action {
         let origin = step.point.cgPoint
         positions[0] = origin
         switch step.kind {
-        case .wait:
+        case .wait, .layer, .cursor, .stop:
             return
         case .tap, .swipe:
             emit(index: 0, phase: .began)

@@ -105,7 +105,7 @@ final class EditorCanvasView: UIView {
             }
         case .tapChain:
             path.move(to: start)
-            for (index, step) in gesture.tapSteps.enumerated() {
+            for (index, step) in gesture.resolvedMacroSteps.enumerated() where step.kind.usesTouch {
                 let point = step.point.cgPoint
                 path.addLine(to: point)
                 path.append(UIBezierPath(ovalIn: CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20)))

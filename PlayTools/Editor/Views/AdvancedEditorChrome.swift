@@ -54,7 +54,11 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     private let captureLabel = UILabel()
     private let cancelBinding = UIButton(type: .system)
     private var folded = false
-    var preferredHeight: CGFloat { folded ? 34 : 190 }
+    private(set) var draggedOrigin: CGPoint?
+    var preferredHeight: CGFloat {
+        if folded { return 34 }
+        return editor.view?.inspector.pickMacroPoint != nil ? 62 : 214
+    }
     private let buttonJitterMenu = UIButton(type: .system)
     private let joystickJitterMenu = UIButton(type: .system)
     private let profileButton = UIButton(type: .system)
@@ -109,7 +113,11 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         layers.setTitleTextAttributes([.foregroundColor: EditorStyle.mutedText, .font: UIFont.systemFont(ofSize: 11, weight: .medium)], for: .normal)
         layers.setTitleTextAttributes([.foregroundColor: EditorStyle.text, .font: UIFont.systemFont(ofSize: 11, weight: .semibold)], for: .selected)
         cancelBinding.addAction(UIAction { _ in
-            if editor.captureShortcut != nil {
+            if editor.view.inspector.pickMacroPoint != nil {
+                editor.view.inspector.pickMacroPoint = nil
+                editor.view.inspector.refresh()
+                editor.view.refreshChrome()
+            } else if editor.captureShortcut != nil {
                 editor.captureShortcut = nil
                 editor.view.refreshChrome()
             } else if let pending = editor.pendingInput {
@@ -224,19 +232,19 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     override func layoutSubviews() {
         super.layoutSubviews()
         titleBar.frame = CGRect(x: 16, y: 0, width: bounds.width - 32, height: 34)
-        let capturing = editor.pendingInput != nil || editor.captureShortcut != nil
+        let pickingPoint = editor.view?.inspector.pickMacroPoint != nil
+        let capturing = editor.pendingInput != nil || editor.captureShortcut != nil || pickingPoint
         cancelBinding.isHidden = folded || !capturing
         cancelBinding.frame = CGRect(x: bounds.width - 82, y: 34, width: 74, height: 24)
         captureLabel.frame = CGRect(x: 12, y: 34, width: max(0, bounds.width - (capturing ? 98 : 24)), height: 24)
         rows.frame = CGRect(x: 10, y: 60, width: bounds.width - 20, height: max(0, bounds.height - 64))
-        rows.isHidden = folded
+        rows.isHidden = folded || pickingPoint
         captureLabel.isHidden = folded
     }
     @objc private func movePanel(_ sender: UIPanGestureRecognizer) {
         guard let host = superview as? EditorView else { return }
         let delta = sender.translation(in: host)
-        frame.origin.x += delta.x
-        frame.origin.y += delta.y
+        draggedOrigin = CGPoint(x: frame.minX + delta.x, y: frame.minY + delta.y)
         sender.setTranslation(.zero, in: host)
         host.setNeedsLayout()
     }
@@ -255,7 +263,8 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = true
         scroll.indicatorStyle = .white
-        scroll.alwaysBounceHorizontal = true
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.alwaysBounceHorizontal = false
         scroll.isDirectionalLockEnabled = true
         stack.axis = .horizontal
         stack.distribution = .fill
@@ -273,7 +282,7 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
             stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)])
+            stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor, constant: -8)])
         return scroll
     }
     private func toolbarWidth(for control: UIView) -> CGFloat {
@@ -294,8 +303,10 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     }
     func refresh() {
         refreshToggleStates()
-        captureLabel.textColor = editor.captureShortcut != nil || editor.pendingInput != nil ? EditorStyle.accent : EditorStyle.mutedText
-        if let shortcut = editor.captureShortcut {
+        captureLabel.textColor = editor.captureShortcut != nil || editor.pendingInput != nil || editor.view?.inspector.pickMacroPoint != nil ? EditorStyle.accent : EditorStyle.mutedText
+        if editor.view?.inspector.pickMacroPoint != nil {
+            captureLabel.text = editorText("Click the canvas to place the macro point")
+        } else if let shortcut = editor.captureShortcut {
             let name = shortcut == "mouseActivation" ? "mouse activation" : shortcut
             captureLabel.text = String(format: editorText("Press a key for the %@ shortcut"), editorText(name))
         } else {

@@ -133,7 +133,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         let safe = bounds.inset(by: safeAreaInsets)
         let width = max(1, min(680, safe.width - 16))
         let height = min(chrome.preferredHeight, max(34, safe.height - 16))
-        let origin = chrome.frame.isEmpty ? CGPoint(x: safe.minX + 8, y: safe.maxY - height - 8) : chrome.frame.origin
+        let origin = chrome.draggedOrigin ?? CGPoint(x: safe.midX - width / 2, y: safe.minY + 8)
         chrome.frame = CGRect(x: min(max(safe.minX, origin.x), safe.maxX - width),
                               y: min(max(safe.minY, origin.y), safe.maxY - height), width: width, height: height)
         let inspectorWidth = max(1, min(320, safe.width - 16))
@@ -215,6 +215,12 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         canvas.setNeedsDisplay()
     }
     @objc func doubleClick(sender: UITapGestureRecognizer) {
+        if let pickPoint = inspector.pickMacroPoint {
+            inspector.pickMacroPoint = nil
+            pickPoint(sender.location(in: self))
+            refreshChrome()
+            return
+        }
         endEditing(true)
         editor.controls.forEach { $0.focus(false) }
         editor.focusedControl = nil
@@ -223,7 +229,10 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         editor.createPendingButton(at: sender.location(in: self))
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        touch.view === self || touch.view === canvas || touch.view === referenceImage
+        if inspector.pickMacroPoint != nil, let touched = touch.view {
+            return touched === self || !touched.isDescendant(of: chrome)
+        }
+        return touch.view === self || touch.view === canvas || touch.view === referenceImage
     }
     @objc func openControlSettings(_ sender: UITapGestureRecognizer) {
         guard let element = sender.view as? Element else { return }

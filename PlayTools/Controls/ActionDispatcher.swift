@@ -41,7 +41,15 @@ public class ActionDispatcher {
             if JoystickModel.isAnalog(joystick) { actions.append(ContinuousJoystickAction(data: joystick, jitter: map.joystickJitter)) }
             else { actions.append(JoystickAction(data: joystick, jitter: map.joystickJitter)) }
         }
-        for gesture in map.gestureModels { actions.append(GestureAction(data: gesture)) }
+        let globalMacros = map.activeLayerID == nil ? [] : keymap.currentKeymap.gestureModels.filter {
+            $0.kind == .tapChain && $0.availableInAllLayers == true
+        }
+        for gesture in map.gestureModels + globalMacros {
+            actions.append(GestureAction(data: gesture, activeLayer: { map.activeLayerID },
+                applyCommand: { step, generation in
+                    AdvancedInputRuntime.shared.applyMacroCommand(step, generation: generation)
+                }))
+        }
         cursorHideNecessary =
             (getDispatchPriority(key: KeyCodeNames.leftMouseButton) ?? .DRAGGABLE) != .DRAGGABLE ||
             (getDispatchPriority(key: KeyCodeNames.mouseMove) ?? .DRAGGABLE) != .DRAGGABLE

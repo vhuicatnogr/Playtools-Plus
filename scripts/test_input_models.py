@@ -139,9 +139,11 @@ func waitForMacro(_ message: String, condition: () -> Bool) throws {
     throw NSError(domain: "PlayToolsMacroTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
 }
 func withMacroAction(_ data: GestureMapping, preview: Bool = false,
+                     activeLayer: String? = nil, command: ((MacroStep, UInt64) -> Void)? = nil,
                      verify: (GestureAction) throws -> Void) throws {
     PlayInput.touchQueue.sync { InputRuntimeState.reset(); Toucher.reset() }
-    let action = GestureAction(data: data, register: false, preview: preview)
+    let action = GestureAction(data: data, register: false, preview: preview,
+                               activeLayer: { activeLayer }, applyCommand: command)
     defer { PlayInput.touchQueue.sync { action.invalidate() } }
     PlayInput.touchQueue.sync { action.update(pressed: true) }
     try verify(action)
@@ -170,6 +172,49 @@ func verifyMacroScheduler() throws {
         try expect(close(beginnings[1].point.x, 200) && close(beginnings[1].point.y, 160), "macro runs swipe after wait")
         try expect(beginnings[1].time - endings[0].time >= 0.045, "wait plus next-step delay are sequential")
         try expect(Toucher.peakTouchCount == 2 && Toucher.activeCount == 0, "pinch is two-finger and every step releases")
+    }
+    let open = NormalizedPoint(x: 0.2, y: 0.3)
+    let close = NormalizedPoint(x: 0.9, y: 0.1)
+    let shop = "shop"
+    let inDefault = MacroLayerCondition(layerID: nil)
+    let inShop = MacroLayerCondition(layerID: shop)
+    var buy = GestureMapping(kind: .tapChain, transform: transform)
+    buy.availableInAllLayers = true
+    buy.repeatCount = 4
+    buy.macroSteps = [
+        MacroStep(kind: .tap, point: open, durationMS: 32, condition: inDefault),
+        MacroStep(kind: .layer, point: open, durationMS: 0, condition: inDefault, targetLayerID: shop),
+        MacroStep(kind: .tap, point: close, durationMS: 32, condition: inShop),
+        MacroStep(kind: .layer, point: close, durationMS: 0, condition: inShop)
+    ]
+    let restored = try JSONDecoder().decode(GestureMapping.self, from: JSONEncoder().encode(buy))
+    try expect(restored.availableInAllLayers == true && restored.macroSteps(for: nil).last?.targetLayerID == shop,
+               "global macro and layer conditions survive encoding")
+    try expect(restored.macroSteps(for: "another layer").isEmpty, "unmatched branches emit no steps")
+    try expect(MacroLayerCondition(layerID: shop, inverted: true).matches(nil), "Unless matches a different layer")
+
+    for layer in [nil, Optional(shop)] {
+        let semaphore = DispatchSemaphore(value: 0)
+        var target: String?
+        var pendingTouchCount: Int?
+        try withMacroAction(restored, activeLayer: layer, command: { step, _ in
+            target = step.targetLayerID
+            pendingTouchCount = Toucher.activeCount
+            semaphore.signal()
+        }) { _ in
+            try expect(semaphore.wait(timeout: .now() + 2) == .success, "branch executes its layer command")
+            try expect(target == (layer == nil ? shop : nil) && pendingTouchCount == 0,
+                       "each branch releases its tap before switching layers")
+            let starts = Toucher.snapshot().filter { $0.phase == .began }
+            try expect(starts.map(\.point) == [(layer == nil ? open : close).cgPoint],
+                       "each press taps exactly its branch's point")
+        }
+    }
+    try withMacroAction(restored, preview: true, activeLayer: shop, command: { _, _ in
+        fatalError("Preview dispatched a live command")
+    }) { _ in
+        try waitForMacro("conditional preview did not run") { Toucher.snapshot().last?.phase == .ended }
+        try expect(Toucher.snapshot().allSatisfy { $0.simulated }, "conditional preview emits simulated touches")
     }
     macro.repeatCount = 1
     macro.loops = true
@@ -455,6 +500,9 @@ do {
     let quietMouse = InputResponse.mouseVector(x: 5, y: 0, options: mouse)
     try expect(close(quietMouse.dx, 0) && close(quietMouse.dy, 0), "mouse deadzone suppresses small deltas")
     let stickTarget = CGPoint(x: 10, y: 0)
+    try expect(DragButtonGeometry.triggerDiameter(in: 90) == 30, "drag button uses inner trigger diameter")
+    let flick = InputResponse.stickFlick(around: CGPoint(x: 10, y: 0), center: .zero, angle: .pi / 30)
+    try expect(flick.y > 0 && close(hypot(flick.x, flick.y), 10), "held flick changes direction within the same radius")
     let stickMidway = InputResponse.stickTransition(from: .zero, to: stickTarget, progress: 0.5,
                                                   bend: 0.08, center: .zero, radius: 10)
     try expect(stickMidway.x > 0 && stickMidway.x < 10 && stickMidway.y > 0,

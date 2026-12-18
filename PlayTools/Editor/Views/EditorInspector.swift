@@ -6,16 +6,21 @@ final class EditorInspector: UIView {
     var isPresented = false
     func close() {
         editor.view.endEditing(true)
+        let wasPicking = pickMacroPoint != nil
+        pickMacroPoint = nil
+        if wasPicking { editor.view.refreshChrome() }
         isPresented = false
         isHidden = true
     }
     private let scroll = UIScrollView()
     private let stack = UIStackView()
     private var expandedMacroStep: Int? = 0
+    var pickMacroPoint: ((CGPoint) -> Void)?
     init() {
         super.init(frame: .zero)
         EditorStyle.configurePanel(self)
         scroll.indicatorStyle = .white
+        scroll.verticalScrollIndicatorInsets.right = 2
         scroll.keyboardDismissMode = .interactive
         addSubview(scroll)
         scroll.addSubview(stack)
@@ -34,12 +39,13 @@ final class EditorInspector: UIView {
         scroll.frame = bounds
     }
     func refresh() {
-        if editor.view?.isEditingText == true { return }
+        if editor.view?.isEditingText == true || pickMacroPoint != nil { return }
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
         guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
         let title = UILabel()
-        title.text = editorText("Control settings")
+        let isMacro = (selected as? GestureElementModel)?.data.kind == .tapChain
+        title.text = editorText(isMacro ? "Macro editor" : "Control settings")
         title.font = .systemFont(ofSize: 12, weight: .bold)
         title.textColor = EditorStyle.text
         title.isUserInteractionEnabled = true
@@ -47,6 +53,12 @@ final class EditorInspector: UIView {
         stack.addArrangedSubview(title)
         action("Done") { [weak self] in self?.close() }
         addLabel("Click a control, then press its binding key. Arrow keys nudge 1 physical pixel.")
+        if let macro = selected as? GestureElementModel, isMacro {
+            macroFields(macro)
+            action("Preview selected") { editor.view.previewSelected() }
+            action("Delete control") { editor.removeControl() }
+            return
+        }
         let transform = selected.editableTransform
         number("X ratio", value: transform.xCoord, limits: 0...1) { value in
             var transform = selected.editableTransform
@@ -205,10 +217,14 @@ final class EditorInspector: UIView {
 
     private func macroFields(_ model: GestureElementModel) {
         let steps = model.data.resolvedMacroSteps
-        let cycleMS = steps.reduce(0) { $0 + $1.delayMS + $1.durationMS }
-        section("Macro sequence", detail: "One key runs these steps from top to bottom. A delay happens before its step; finger-down time creates a tap or a hold.")
-        addLabel(String(format: editorText("%d steps · %.2f seconds per cycle"),
-                        Int32(steps.count), Double(cycleMS) / 1000))
+        section("Macro sequence", detail: "Steps run from top to bottom. A condition checks the layer that was active when you pressed the binding.")
+        if keymap.activeLayerID == nil {
+            segment(["Default layer only", "All layers"], selected: model.data.availableInAllLayers == true ? 1 : 0) { [weak self] index in
+                model.data.availableInAllLayers = index == 1
+                editor.view.chrome.refreshConflicts()
+                self?.macroChanged(model, rebuild: false)
+            }
+        }
         let modes: [TriggerMode] = [.macro, .hold, .toggle]
         let selectedMode = model.data.resolvedOptions.triggerMode
         segment(["Run once", "Hold key", "Toggle"], selected: modes.firstIndex(of: selectedMode) ?? 0) { [weak self] index in
@@ -239,15 +255,22 @@ final class EditorInspector: UIView {
         examples.setTitle(editorText("Start from an example…"), for: .normal)
         EditorStyle.styleButton(examples, prominent: true)
         examples.showsMenuAsPrimaryAction = true
-        examples.menu = UIMenu(children: ["Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in"].map { name in
+        var examplesList: [UIMenuElement] = ["Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in"].map { name in
             UIAction(title: editorText(name)) { [weak self] _ in self?.loadMacroExample(name, model: model) }
-        })
+        }
+        let layers = keymap.currentKeymap.layers
+        if keymap.activeLayerID == nil && !layers.isEmpty {
+            examplesList.append(UIMenu(title: editorText("Open and close a menu"), children: layers.map { layer in
+                UIAction(title: layer.name) { [weak self] _ in self?.loadMenuMacro(layer: layer, model: model) }
+            }))
+        }
+        examples.menu = UIMenu(children: examplesList)
         stack.addArrangedSubview(examples)
         for (index, step) in steps.enumerated() {
-            let title = step.kind == .tap ? "Tap / Hold" : step.kind.rawValue.capitalized
             let header = UIButton(type: .system)
-            header.setTitle(String(format: editorText("%d. %@ · %d ms delay · %d ms"),
-                                   Int32(index + 1), editorText(title), Int32(step.delayMS), Int32(step.durationMS)), for: .normal)
+            let title = String(format: editorText("%d. %@"), Int32(index + 1), macroStepTitle(step.kind))
+            header.setTitle(title + "  ·  " + macroConditionTitle(step.condition), for: .normal)
+            header.titleLabel?.lineBreakMode = .byTruncatingTail
             header.contentHorizontalAlignment = .leading
             EditorStyle.styleButton(header, prominent: expandedMacroStep == index)
             header.addAction(UIAction { [weak self] _ in
@@ -257,29 +280,40 @@ final class EditorInspector: UIView {
             }, for: .touchUpInside)
             stack.addArrangedSubview(header)
             guard expandedMacroStep == index else { continue }
-            let kinds = MacroStepKind.allCases
-            segment(["Tap / Hold", "Wait", "Swipe", "Pinch"], selected: kinds.firstIndex(of: step.kind) ?? 0) { [weak self] kindIndex in
+            macroMenu(editorText("Action"), selected: macroStepTitle(step.kind),
+                      choices: MacroStepKind.allCases.map(macroStepTitle)) { [weak self] choice in
                 self?.updateMacroStep(model, index: index) { value in
-                    value.kind = kinds[kindIndex]
-                    if value.kind != .wait { value.durationMS = max(16, value.durationMS) }
+                    value.kind = MacroStepKind.allCases[choice]
+                    if value.kind.usesTouch { value.durationMS = max(16, value.durationMS) }
                     if value.kind == .swipe && value.endPoint == nil { value.endPoint = model.data.endPoint }
+                    if value.kind == .cursor && value.cursorMode == nil { value.cursorMode = .unlocked }
                 }
                 self?.editorRefresh()
             }
+            macroContextFields(step, model: model, index: index)
             number("Delay before this step (ms)", value: CGFloat(step.delayMS), limits: 0...60000, integer: true) { [weak self] value in
                 self?.updateMacroStep(model, index: index) { $0.delayMS = Int(value.rounded()) }
             }
-            let durationTitle = step.kind == .wait ? "Wait time (ms)" : step.kind == .tap ? "Finger-down time (ms)" : "Movement duration (ms)"
-            let durationLimits: ClosedRange<CGFloat> = (step.kind == .wait ? 0 : 16)...60000
-            number(durationTitle, value: CGFloat(step.durationMS), limits: durationLimits, integer: true) { [weak self] value in
-                self?.updateMacroStep(model, index: index) { $0.durationMS = Int(value.rounded()) }
+            if !step.kind.endsSequence {
+                let title = step.kind == .wait ? "Wait time (ms)" :
+                    step.kind == .tap ? "Finger-down time (ms)" : "Movement duration (ms)"
+                let limits: ClosedRange<CGFloat> = (step.kind.usesTouch ? 16 : 0)...60000
+                number(title, value: CGFloat(step.durationMS), limits: limits, integer: true) { [weak self] value in
+                    self?.updateMacroStep(model, index: index) { $0.durationMS = Int(value.rounded()) }
+                }
             }
-            if step.kind != .wait {
+            if step.kind.usesTouch {
+                action(step.kind == .pinch ? "Pick center on canvas" : "Pick start on canvas") { [weak self] in
+                    self?.chooseMacroPoint(model: model, index: index, setEnd: false)
+                }
                 pointFields(step.kind == .pinch ? "Center" : "Start", point: step.point) { [weak self] value in
                     self?.updateMacroStep(model, index: index) { $0.point = value }
                 }
             }
             if step.kind == .swipe {
+                action("Pick end on canvas") { [weak self] in
+                    self?.chooseMacroPoint(model: model, index: index, setEnd: true)
+                }
                 pointFields("End", point: step.endPoint ?? model.data.endPoint) { [weak self] value in
                     self?.updateMacroStep(model, index: index) { $0.endPoint = value }
                 }
@@ -343,12 +377,14 @@ final class EditorInspector: UIView {
         EditorStyle.styleButton(add, prominent: true)
         add.showsMenuAsPrimaryAction = true
         add.menu = UIMenu(children: MacroStepKind.allCases.map { kind in
-            UIAction(title: editorText(kind == .tap ? "Tap / Hold" : kind.rawValue.capitalized)) { [weak self] _ in
+            UIAction(title: macroStepTitle(kind)) { [weak self] _ in
                 var sequence = model.data.resolvedMacroSteps
                 guard sequence.count < 128 else { return }
                 var step = MacroStep(kind: kind, point: NormalizedPoint(x: model.data.transform.xCoord,
                                                                        y: model.data.transform.yCoord))
                 if kind == .wait { step.durationMS = 500 }
+                if kind == .cursor { step.cursorMode = .unlocked }
+                if kind.endsSequence { step.durationMS = 0 }
                 if kind == .swipe { step.endPoint = model.data.endPoint; step.durationMS = 300 }
                 sequence.append(step)
                 model.data.macroSteps = sequence
@@ -358,6 +394,107 @@ final class EditorInspector: UIView {
         })
         stack.addArrangedSubview(add)
         addLabel("Maximum 128 steps and 64 finite repeats. Focus loss, layer changes, and keymapping-off cancel all active fingers.")
+    }
+
+    private func chooseMacroPoint(model: GestureElementModel, index: Int, setEnd: Bool) {
+        isHidden = true
+        pickMacroPoint = { [weak self, weak model] point in
+            guard let self = self, let model = model else { return }
+            let location = NormalizedPoint(x: min(1, max(0, point.x.relativeX)),
+                                           y: min(1, max(0, point.y.relativeY)))
+            self.updateMacroStep(model, index: index) { step in
+                if setEnd { step.endPoint = location } else { step.point = location }
+            }
+            self.editorRefresh()
+        }
+        editor.view.refreshChrome()
+    }
+
+    private func loadMenuMacro(layer: InputLayer, model: GestureElementModel) {
+        let open = MacroLayerCondition(layerID: nil)
+        let close = MacroLayerCondition(layerID: layer.id)
+        let origin = NormalizedPoint(x: model.data.transform.xCoord, y: model.data.transform.yCoord)
+        model.data.availableInAllLayers = true
+        model.data.loops = false
+        model.data.repeatCount = 1
+        var options = model.data.resolvedOptions
+        options.triggerMode = .macro
+        model.data.options = options
+        model.data.macroSteps = [
+            MacroStep(kind: .tap, point: origin, durationMS: 60, condition: open),
+            MacroStep(kind: .layer, point: origin, delayMS: 80, durationMS: 0, condition: open, targetLayerID: layer.id),
+            MacroStep(kind: .tap, point: NormalizedPoint(x: 0.95, y: 0.06), durationMS: 60, condition: close),
+            MacroStep(kind: .layer, point: origin, delayMS: 80, durationMS: 0, condition: close)
+        ]
+        expandedMacroStep = 0
+        editor.view.chrome.refreshConflicts()
+        macroChanged(model, rebuild: true)
+    }
+
+    private func macroStepTitle(_ kind: MacroStepKind) -> String {
+        switch kind {
+        case .tap: return editorText("Tap / Hold")
+        case .layer: return editorText("Switch layer")
+        case .cursor: return editorText("Set cursor")
+        case .stop: return editorText("Stop sequence")
+        default: return editorText(kind.rawValue.capitalized)
+        }
+    }
+
+    private func macroConditionTitle(_ condition: MacroLayerCondition?) -> String {
+        guard let condition = condition else { return editorText("Always") }
+        let name = macroLayerName(condition.layerID)
+        return String(format: editorText(condition.inverted ? "Unless layer is %@" : "If layer is %@"), name)
+    }
+
+    private func macroLayerName(_ id: String?) -> String {
+        guard let id = id else { return editorText("Default") }
+        return keymap.currentKeymap.layers.first { $0.id == id }?.name ?? editorText("Missing layer")
+    }
+
+    private func macroMenu(_ label: String, selected: String, choices: [String], onSelect: @escaping (Int) -> Void) {
+        let control = UIButton(type: .system)
+        control.setTitle(String(format: editorText("%@: %@"), label, selected), for: .normal)
+        EditorStyle.styleButton(control)
+        control.showsMenuAsPrimaryAction = true
+        control.menu = UIMenu(children: choices.enumerated().map { index, title in
+            UIAction(title: title, state: title == selected ? .on : .off) { _ in onSelect(index) }
+        })
+        stack.addArrangedSubview(control)
+    }
+
+    private func macroContextFields(_ step: MacroStep, model: GestureElementModel, index: Int) {
+        let layers = keymap.currentKeymap.layers
+        let ids: [String?] = [nil] + layers.map { Optional($0.id) }
+        let names = [editorText("Default")] + layers.map(\.name)
+        macroMenu(editorText("Run when"), selected: macroConditionTitle(step.condition),
+                  choices: [editorText("Always")] + names.map { String(format: editorText("If layer is %@"), $0) } +
+                    names.map { String(format: editorText("Unless layer is %@"), $0) }) { [weak self] choice in
+            self?.updateMacroStep(model, index: index) { value in
+                let offset = choice - 1
+                value.condition = choice == 0 ? nil :
+                    MacroLayerCondition(layerID: ids[offset % ids.count], inverted: offset >= ids.count)
+            }
+            self?.editorRefresh()
+        }
+        if step.kind == .layer {
+            macroMenu(editorText("Target layer"), selected: macroLayerName(step.targetLayerID), choices: names) { [weak self] choice in
+                self?.updateMacroStep(model, index: index) { $0.targetLayerID = ids[choice] }
+                self?.editorRefresh()
+            }
+        }
+        if step.kind == .cursor {
+            let modes: [LayerCursorMode] = [.unlocked, .locked]
+            let selected = step.cursorMode == .locked ? LayerCursorMode.locked : .unlocked
+            macroMenu(editorText("Cursor"), selected: editorText(selected.rawValue.capitalized),
+                      choices: modes.map { editorText($0.rawValue.capitalized) }) { [weak self] choice in
+                self?.updateMacroStep(model, index: index) { $0.cursorMode = modes[choice] }
+                self?.editorRefresh()
+            }
+        }
+        if step.kind.endsSequence {
+            addLabel("This block ends the sequence, including any repeats.")
+        }
     }
 
     private func updateMacroStep(_ model: GestureElementModel, index: Int, change: (inout MacroStep) -> Void) {
