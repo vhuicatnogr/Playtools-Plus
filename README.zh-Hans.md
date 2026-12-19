@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
 
-**[下载 PlayTools Plus 框架 ZIP · 构建 35](downloads/PlayTools.framework.zip?raw=true)** · [安装说明](#安装框架)
+**[下载 PlayTools Plus 框架 ZIP · 构建 38](downloads/PlayTools.framework.zip?raw=true)** · [安装说明](#安装框架)
 
 **适用于 PlayCover 的增强版 PlayTools 框架**
 
