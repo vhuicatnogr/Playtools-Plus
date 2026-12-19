@@ -138,9 +138,10 @@ struct TapStep: Codable {
 }
 
 enum MacroStepKind: String, Codable, CaseIterable {
-    case tap, wait, swipe, pinch, layer, cursor, stop, tapBurst
+    case tap, wait, swipe, pinch, layer, cursor, stop, tapBurst, autoClick
 
-    var usesTouch: Bool { self == .tap || self == .tapBurst || self == .swipe || self == .pinch }
+    var isClick: Bool { self == .tap || self == .tapBurst || self == .autoClick }
+    var usesTouch: Bool { isClick || self == .swipe || self == .pinch }
     var endsSequence: Bool { self == .layer || self == .cursor || self == .stop }
 }
 
@@ -169,13 +170,16 @@ struct MacroStep: Codable {
     var toggleCursor: Bool?
     var burstCount: Int?
     var burstGapMS: Int?
+    var autoClickIntervalMS: Int?
 
     var resolvedBurstCount: Int { burstCount ?? 3 }
     var resolvedBurstGapMS: Int { burstGapMS ?? 100 }
+    var resolvedAutoClickIntervalMS: Int { autoClickIntervalMS ?? 80 }
+    var autoClickHoldMS: Int { min(40, resolvedAutoClickIntervalMS / 2) }
 
     enum CodingKeys: String, CodingKey {
         case kind, point, endPoint, delayMS, durationMS, easing, pinchStartRadius, pinchEndRadius
-        case condition, targetLayerID, cursorMode, toggleCursor, burstCount, burstGapMS
+        case condition, targetLayerID, cursorMode, toggleCursor, burstCount, burstGapMS, autoClickIntervalMS
     }
 
     var isValid: Bool {
@@ -184,7 +188,8 @@ struct MacroStep: Codable {
             $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y)
         }
         let minimumDuration = kind.usesTouch ? 16 : 0
-        return (2...64).contains(resolvedBurstCount) && (20...60000).contains(resolvedBurstGapMS) && coordinatesValid && (0...60000).contains(delayMS) &&
+        return (2...64).contains(resolvedBurstCount) && (20...60000).contains(resolvedBurstGapMS) &&
+            (32...1000).contains(resolvedAutoClickIntervalMS) && coordinatesValid && (0...60000).contains(delayMS) &&
             (minimumDuration...60000).contains(durationMS) &&
             pinchStartRadius.isFinite && pinchEndRadius.isFinite &&
             (0...0.5).contains(pinchStartRadius) && (0...0.5).contains(pinchEndRadius)
@@ -209,6 +214,7 @@ extension MacroStep {
         toggleCursor = try values.decodeIfPresent(Bool.self, forKey: .toggleCursor)
         burstCount = try values.decodeIfPresent(Int.self, forKey: .burstCount)
         burstGapMS = try values.decodeIfPresent(Int.self, forKey: .burstGapMS)
+        autoClickIntervalMS = try values.decodeIfPresent(Int.self, forKey: .autoClickIntervalMS)
         guard isValid else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Macro coordinates, duration, delay or pinch radii are invalid"))

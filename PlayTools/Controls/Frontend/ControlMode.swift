@@ -92,7 +92,7 @@ public class ControlMode: Equatable {
     private func setupKeyboard() {
         AKInterface.shared!.setupKeyboard(
             keyboard: { keycode, pressed, isRepeat, ctrlModified in
-                if AdvancedInputRuntime.shared.handleKey(keycode: keycode, pressed: pressed, isRepeat: isRepeat, ctrlModified: ctrlModified) {
+                if AdvancedInputRuntime.shared.handleKey(keycode: keycode, pressed: pressed, isRepeat: isRepeat) {
                     return true
                 }
                 return self.keyboardAdapter.handleKey(

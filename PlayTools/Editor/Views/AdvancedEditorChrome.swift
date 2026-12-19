@@ -10,7 +10,7 @@ func editorText(_ text: String) -> String {
 }
 
 enum EditorStyle {
-    static let accent = UIColor.systemBlue
+    static let accent = UIColor.systemGreen
     static let secondary = UIColor.systemPink
     static let text = UIColor.white
     static let mutedText = UIColor(white: 0.78, alpha: 1)

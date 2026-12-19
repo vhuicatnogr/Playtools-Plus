@@ -138,11 +138,11 @@ func waitForMacro(_ message: String, condition: () -> Bool) throws {
     }
     throw NSError(domain: "PlayToolsMacroTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
 }
-func withMacroAction(_ data: GestureMapping, preview: Bool = false,
+func withMacroAction(_ data: GestureMapping, preview: Bool = false, jitter: JitterLevel? = nil,
                      activeLayer: String? = nil, command: ((MacroStep, UInt64) -> Void)? = nil,
                      verify: (GestureAction) throws -> Void) throws {
     PlayInput.touchQueue.sync { InputRuntimeState.reset(); Toucher.reset() }
-    let action = GestureAction(data: data, register: false, preview: preview,
+    let action = GestureAction(data: data, register: false, preview: preview, buttonJitter: jitter,
                                activeLayer: { activeLayer }, applyCommand: command)
     defer { PlayInput.touchQueue.sync { action.invalidate() } }
     PlayInput.touchQueue.sync { action.update(pressed: true) }
@@ -187,6 +187,59 @@ func verifyMacroScheduler() throws {
         try expect(touches.count == 12 && Toucher.peakTouchCount == 1, "two bursts release all six taps")
         try expect(touches[2].time - touches[1].time >= 0.035, "burst leaves the requested gap between taps")
         try expect(touches[6].time - touches[5].time >= 0.095, "repeat pause is applied only between bursts")
+    }
+    let center = NormalizedPoint(x: 0.5, y: 0.5)
+    let nextPoint = NormalizedPoint(x: 0.75, y: 0.75)
+    var automatic = GestureMapping(kind: .tapChain, transform: transform)
+    automatic.macroSteps = [
+        MacroStep(kind: .autoClick, point: center, durationMS: 300, autoClickIntervalMS: 70),
+        MacroStep(kind: .tap, point: nextPoint, durationMS: 24)
+    ]
+    let restoredAutoClick = try JSONDecoder().decode(GestureMapping.self, from: JSONEncoder().encode(automatic))
+    try expect(restoredAutoClick.macroSteps.first?.resolvedAutoClickIntervalMS == 70, "auto-click interval persists")
+    try withMacroAction(restoredAutoClick) { _ in
+        try waitForMacro("auto-click did not advance to the next step") {
+            Toucher.snapshot().last.map { $0.phase == .ended && $0.point == nextPoint.cgPoint } ?? false
+        }
+        let clicks = Toucher.snapshot().filter { $0.phase == .began && $0.point == center.cgPoint }
+        try expect(clicks.count >= 3 && clicks.count <= 5, "auto-click repeats for the configured duration")
+        for pair in zip(clicks, clicks.dropFirst()) {
+            try expect(pair.1.time - pair.0.time >= 0.069, "auto-click spaces click starts by the configured interval")
+        }
+        try expect(Toucher.peakTouchCount == 1 && Toucher.activeCount == 0, "auto-click releases all clicks")
+    }
+    var jittered = restoredAutoClick
+    jittered.macroSteps.insert(MacroStep(kind: .tapBurst, point: center, durationMS: 24, burstGapMS: 24), at: 1)
+    try withMacroAction(jittered, preview: true, jitter: .low) { _ in
+        let target = nextPoint.cgPoint
+        try waitForMacro("jittered preview did not advance to the final tap") {
+            Toucher.snapshot().last.map { $0.phase == .ended && abs($0.point.x - target.x) < 20 } ?? false
+        }
+        let events = Toucher.snapshot()
+        let starts = events.filter { $0.phase == .began }
+        let repeated = starts.dropLast()
+        try expect(repeated.count >= 6 && Set(repeated.map { $0.point.x }).count > 1, "macro clicks resample jitter")
+        let radius = transform.size.absoluteSize / 2 * JitterLevel.low.buttonRadiusFraction
+        try expect(repeated.allSatisfy { hypot($0.point.x - center.cgPoint.x, $0.point.y - center.cgPoint.y) <= radius + 0.001 },
+                   "macro jitter uses the shared radius")
+        try expect(starts.last.map { hypot($0.point.x - target.x, $0.point.y - target.y) <= radius + 0.001 } ?? false,
+                   "single macro tap uses the same radius")
+        try expect(events.allSatisfy { $0.simulated } &&
+                   zip(starts, events.filter { $0.phase == .ended }).allSatisfy { $0.point == $1.point },
+                   "preview click begins and ends at the same sampled point")
+    }
+    var held = GestureMapping(kind: .tapChain, transform: transform)
+    var heldOptions = InputOptions()
+    heldOptions.triggerMode = .hold
+    held.options = heldOptions
+    held.macroSteps = [MacroStep(kind: .autoClick, point: center, durationMS: 1000, autoClickIntervalMS: 150)]
+    try withMacroAction(held) { action in
+        try waitForMacro("hold auto-click never began") { Toucher.snapshot().contains { $0.phase == .began } }
+        PlayInput.touchQueue.sync { action.update(pressed: false) }
+        let stoppedCount = Toucher.snapshot().count
+        Thread.sleep(forTimeInterval: 0.18)
+        try expect(Toucher.activeCount == 0 && Toucher.snapshot().count == stoppedCount,
+                   "release cancels both the active touch and future automatic clicks")
     }
     let open = NormalizedPoint(x: 0.2, y: 0.3)
     let closeButton = NormalizedPoint(x: 0.9, y: 0.1)

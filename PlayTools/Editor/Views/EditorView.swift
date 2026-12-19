@@ -115,7 +115,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
                 let key = event.userInfo?["key"] as? String ?? ""
                 for control in editor.controls where control.button.title(for: .normal)?.contains(key) == true && !key.isEmpty {
                     let restingColor = control.button.backgroundColor
-                    control.button.backgroundColor = UIColor.systemTeal.withAlphaComponent(0.8)
+                    control.button.backgroundColor = EditorStyle.accent.withAlphaComponent(0.8)
                     UIView.animate(withDuration: 0.35) { control.button.backgroundColor = restingColor }
                 }
             })
@@ -337,7 +337,7 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     func previewSelected() {
         guard let control = editor.selectedEditingControl else { return }
         let restingColor = control.button.backgroundColor
-        control.button.backgroundColor = .systemTeal
+        control.button.backgroundColor = EditorStyle.accent
         UIView.animate(withDuration: 0.35) {
             control.button.backgroundColor = restingColor
         }
@@ -385,7 +385,7 @@ final class EditorDragHandle: UIView {
     init(kind: String) {
         self.kind = kind
         super.init(frame: .zero)
-        backgroundColor = kind == "curve" ? .systemOrange : .systemTeal
+        backgroundColor = kind == "curve" ? .systemOrange : EditorStyle.accent
         layer.cornerRadius = 4
         layer.borderColor = UIColor.white.cgColor
         layer.borderWidth = 1

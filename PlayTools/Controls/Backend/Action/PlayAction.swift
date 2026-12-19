@@ -60,6 +60,21 @@ enum InputResponse {
         return CGPoint(x: center.x + cos(angle) * depth, y: center.y + sin(angle) * depth)
     }
 
+    static func jitteredClick(at center: CGPoint, diameter: CGFloat, level: JitterLevel) -> CGPoint {
+        guard level != .none else { return center }
+        let radius = diameter / 2 * level.buttonRadiusFraction
+        let playable = screen.contentRect
+        // Reject points outside the playable area so edge clicks stay within the game.
+        for _ in 0..<32 {
+            let x = CGFloat.random(in: -1...1)
+            let y = CGFloat.random(in: -1...1)
+            guard x * x + y * y <= 1 else { continue }
+            let candidate = CGPoint(x: center.x + x * radius, y: center.y + y * radius)
+            if playable.contains(candidate) { return candidate }
+        }
+        return center
+    }
+
     static func bounded(_ point: CGPoint) -> CGPoint {
         let rect = screen.contentRect.insetBy(dx: 1, dy: 1)
         return CGPoint(x: min(rect.maxX, max(rect.minX, point.x)),
@@ -117,19 +132,7 @@ class ButtonAction: Action {
     }
 
     func startingPoint() -> CGPoint {
-        guard jitter != .none else { return point }
-        let center = point
-        let radius = jitterDiameter / 2 * jitter.buttonRadiusFraction
-        let playable = screen.contentRect
-        // Reject points outside the playable area to keep edge buttons inside the game.
-        for _ in 0..<32 {
-            let x = CGFloat.random(in: -1...1)
-            let y = CGFloat.random(in: -1...1)
-            guard x * x + y * y <= 1 else { continue }
-            let candidate = CGPoint(x: center.x + x * radius, y: center.y + y * radius)
-            if playable.contains(candidate) { return candidate }
-        }
-        return center
+        InputResponse.jitteredClick(at: point, diameter: jitterDiameter, level: jitter)
     }
     func invalidate() {
         tapSerial &+= 1

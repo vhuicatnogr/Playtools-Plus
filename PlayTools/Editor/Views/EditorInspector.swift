@@ -447,7 +447,7 @@ final class EditorInspector: UIView {
         examples.setTitle(editorText("Start from an example…"), for: .normal)
         styleInspectorButton(examples, prominent: true)
         examples.showsMenuAsPrimaryAction = true
-        var examplesList: [UIMenuElement] = ["Auto-clicker", "Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in", "Toggle cursor"].map { name in
+        var examplesList: [UIMenuElement] = ["Tap burst", "Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in", "Toggle cursor"].map { name in
             UIAction(title: editorText(name)) { [weak self] _ in self?.loadMacroExample(name, model: model) }
         }
         let layers = keymap.currentKeymap.layers
@@ -523,7 +523,9 @@ final class EditorInspector: UIView {
             macroMenu(editorText("Action"), selected: macroStepTitle(step.kind),
                       choices: MacroStepKind.allCases.map(macroStepTitle)) { [weak self] choice in
                 self?.updateMacroStep(model, index: index) { value in
-                    value.kind = MacroStepKind.allCases[choice]
+                    let kind = MacroStepKind.allCases[choice]
+                    if kind == .autoClick && value.kind != .autoClick { value.durationMS = 1000 }
+                    value.kind = kind
                     if value.kind.usesTouch { value.durationMS = max(16, value.durationMS) }
                     if value.kind == .swipe && value.endPoint == nil { value.endPoint = model.data.endPoint }
                     if value.kind == .cursor && value.cursorMode == nil { value.cursorMode = .unlocked }
@@ -535,8 +537,13 @@ final class EditorInspector: UIView {
                 self?.updateMacroStep(model, index: index) { $0.delayMS = Int(value.rounded()) }
             }
             if !step.kind.endsSequence {
-                let title = step.kind == .wait ? "Wait time (ms)" :
-                    (step.kind == .tap || step.kind == .tapBurst) ? "Finger-down time (ms)" : "Movement duration (ms)"
+                let title: String
+                switch step.kind {
+                case .wait: title = "Wait time (ms)"
+                case .tap, .tapBurst: title = "Finger-down time (ms)"
+                case .autoClick: title = "Auto-click duration (ms)"
+                default: title = "Movement duration (ms)"
+                }
                 let limits: ClosedRange<CGFloat> = (step.kind.usesTouch ? 16 : 0)...60000
                 number(title, value: CGFloat(step.durationMS), limits: limits, integer: true) { [weak self] value in
                     self?.updateMacroStep(model, index: index) { $0.durationMS = Int(value.rounded()) }
@@ -548,6 +555,12 @@ final class EditorInspector: UIView {
                 }
                 number("Pause between clicks (ms)", value: CGFloat(step.resolvedBurstGapMS), limits: 20...60000, integer: true) { [weak self] value in
                     self?.updateMacroStep(model, index: index) { $0.burstGapMS = Int(value) }
+                }
+            }
+            if step.kind == .autoClick {
+                number("Click interval (ms)", value: CGFloat(step.resolvedAutoClickIntervalMS),
+                       limits: 32...1000, integer: true) { [weak self] value in
+                    self?.updateMacroStep(model, index: index) { $0.autoClickIntervalMS = Int(value) }
                 }
             }
             if step.kind.usesTouch {
@@ -592,6 +605,7 @@ final class EditorInspector: UIView {
                 var step = MacroStep(kind: kind, point: NormalizedPoint(x: model.data.transform.xCoord,
                                                                        y: model.data.transform.yCoord))
                 if kind == .wait { step.durationMS = 500 }
+                if kind == .autoClick { step.durationMS = 1000 }
                 if kind == .cursor { step.cursorMode = .unlocked }
                 if kind.endsSequence { step.durationMS = 0 }
                 if kind == .swipe { step.endPoint = model.data.endPoint; step.durationMS = 300 }
@@ -648,6 +662,7 @@ final class EditorInspector: UIView {
         switch kind {
         case .tap: return editorText("Tap / Hold")
         case .tapBurst: return editorText("Tap burst")
+        case .autoClick: return editorText("Auto-click")
         case .layer: return editorText("Switch layer")
         case .cursor: return editorText("Set cursor")
         case .stop: return editorText("Stop sequence")
@@ -738,13 +753,12 @@ final class EditorInspector: UIView {
         let center = NormalizedPoint(x: model.data.transform.xCoord, y: model.data.transform.yCoord)
         let end = NormalizedPoint(x: min(1, center.x + 0.18), y: center.y)
         switch name {
-        case "Auto-clicker":
+        case "Tap burst":
             var options = model.data.resolvedOptions
-            options.triggerMode = .toggle
+            options.triggerMode = .macro
             model.data.options = options
-            model.data.loops = true
+            model.data.loops = false
             model.data.repeatCount = 1
-            model.data.repeatGapMS = 100
             model.data.macroSteps = [MacroStep(kind: .tapBurst, point: center, durationMS: 40)]
         case "Toggle cursor":
             var options = model.data.resolvedOptions
@@ -922,7 +936,7 @@ final class EditorResponseCurveView: UIView {
             let point = CGPoint(x: plot.minX + x * plot.width, y: plot.maxY - y * plot.height)
             if index == 0 { curve.move(to: point) } else { curve.addLine(to: point) }
         }
-        UIColor.systemTeal.setStroke()
+        EditorStyle.accent.setStroke()
         curve.lineWidth = 2
         curve.stroke()
         ("Input → output" as NSString).draw(at: CGPoint(x: plot.minX, y: bounds.maxY - 14),

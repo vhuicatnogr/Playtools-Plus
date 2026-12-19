@@ -15,8 +15,6 @@ final class AdvancedInputRuntime {
     private var pressedShortcuts = Set<String>()
     private var previews: [GestureAction] = []
     private var hud: GameplayInputHUD?
-    private let centerRed = CenterRedIndicator()
-    private var centerRedKeyDown = false
     private weak var gameWindow: UIWindow?
     private weak var nativeGameWindow: NSObject?
     private var resumeCameraOnFocus = false
@@ -83,8 +81,6 @@ final class AdvancedInputRuntime {
             refreshHUD()
         } else {
             InputRuntimeState.setFocused(false)
-            centerRed.pause()
-            centerRedKeyDown = false
             pressedShortcuts.removeAll()
             keymap.resetHeldLayers()
             ActionDispatcher.invalidateActions()
@@ -92,20 +88,8 @@ final class AdvancedInputRuntime {
             if mode.cursorHidden(), !EditorController.shared.editorMode { mode.set(.arbitraryClick) }
         }
     }
-    func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool, ctrlModified: Bool) -> Bool {
-        if keycode == 29 && !pressed && centerRedKeyDown {
-            centerRedKeyDown = false
-            return true
-        }
+    func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool) -> Bool {
         guard settings.keymapping, InputRuntimeState.acceptsInput, !(mode == .textInput) else { return false }
-        if keycode == 29 && !(mode == .editor) && !EditorController.shared.editorMode && !ctrlModified {
-            if !isRepeat && !centerRedKeyDown {
-                centerRedKeyDown = true
-                centerRed.enabled.toggle()
-                refreshHUD()
-            }
-            return true
-        }
         if mode == .editor && EditorController.shared.view?.isEditingText == true { return false }
         let name = KeyCodeNames.virtualCodes[keycode] ?? "Btn"
         if !(mode == .editor) {
@@ -194,7 +178,7 @@ final class AdvancedInputRuntime {
         PlayInput.touchQueue.async {
             self.previews.forEach { $0.invalidate() }
             let action = GestureAction(data: gesture, register: false, preview: true,
-                                       activeLayer: { keymap.activeLayerID })
+                                       buttonJitter: keymap.currentKeymap.buttonJitter, activeLayer: { keymap.activeLayerID })
             self.previews = [action]
             action.update(pressed: true)
         }
@@ -209,7 +193,7 @@ final class AdvancedInputRuntime {
             DispatchQueue.main.async { self.refreshHUD() }
             return
         }
-        guard let window = screen.keyWindow else { centerRed.pause(); return }
+        guard let window = screen.keyWindow else { return }
         if !EditorController.shared.editorMode {
             gameWindow = window
             nativeGameWindow = window.nsWindow
@@ -223,92 +207,16 @@ final class AdvancedInputRuntime {
             window.addSubview(view)
             hud = view
         }
-        if !EditorController.shared.editorMode && !(mode == .textInput) && InputRuntimeState.acceptsInput {
-            centerRed.show(in: window)
-        } else {
-            centerRed.pause()
-        }
         hud?.hintMode = hudMode
         hud?.isHidden = hudMode == 2 || EditorController.shared.editorMode
         hud?.setNeedsDisplay()
     }
 }
 
-private final class CenterRedIndicator {
-    var enabled = false
-    private var timer: Timer?
-    private var inFlight = false
-    private var generation = 0
-    private weak var window: UIWindow?
-    private let badge = UILabel()
-
-    init() {
-        badge.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
-        badge.textAlignment = .center
-        badge.textColor = .white
-        badge.layer.cornerRadius = 6
-        badge.clipsToBounds = true
-        badge.isUserInteractionEnabled = false
-        badge.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
-    }
-
-    func show(in window: UIWindow) {
-        guard enabled else { pause(); return }
-        if self.window !== window {
-            pause()
-            self.window = window
-            window.addSubview(badge)
-        }
-        let safe = window.bounds.inset(by: window.safeAreaInsets)
-        let width = max(0, min(224, safe.width - 24))
-        badge.frame = CGRect(x: safe.maxX - width - 12, y: safe.minY + 12, width: width, height: 29)
-        window.bringSubviewToFront(badge)
-        guard timer == nil else { return }
-        updateStatus(nil, waiting: true)
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            self?.sample()
-        }
-        sample()
-    }
-
-    func pause() {
-        generation += 1
-        timer?.invalidate()
-        timer = nil
-        badge.removeFromSuperview()
-        window = nil
-    }
-
-    private func sample() {
-        guard !inFlight else { return }
-        guard let nativeWindow = window?.nsWindow,
-              let capture = AKInterface.shared?.sampleCenterRed else {
-            updateStatus(nil)
-            return
-        }
-        inFlight = true
-        let expected = generation
-        capture(nativeWindow) { [weak self] result in
-            guard let self = self else { return }
-            self.inFlight = false
-            guard self.generation == expected else { return }
-            self.updateStatus(result?.boolValue)
-        }
-    }
-
-    private func updateStatus(_ match: Bool?, waiting: Bool = false) {
-        if let match = match {
-            badge.text = editorText(match ? "#FF0000 · Press Y" : "0 · Checking center color")
-        } else {
-            badge.text = editorText(waiting ? "0 · Starting color check" : "0 · Capture unavailable")
-        }
-        badge.backgroundColor = match == true ? .red : UIColor(white: 0.12, alpha: 0.92)
-    }
-}
-
 final class GestureAction: Action {
     private let data: GestureMapping
     private let preview: Bool
+    private let buttonJitter: JitterLevel
     private let activeLayer: () -> String?
     private let applyCommand: ((MacroStep, UInt64) -> Void)?
     private var timer: DispatchSourceTimer?
@@ -321,16 +229,19 @@ final class GestureAction: Action {
     private var stepIndex = 0
     private var completedCycles = 0
     private var completedBurstTaps = 0
+    private var autoClickNextAt: CFTimeInterval = 0
+    private var autoClickReleaseAt: CFTimeInterval = 0
     private var stepStarted: CFTimeInterval?
     private var stepReadyAt: CFTimeInterval = 0
 
     private var triggerMode: TriggerMode { data.resolvedOptions.triggerMode }
 
     init(data: GestureMapping, register: Bool = true, preview: Bool = false,
-         activeLayer: @escaping () -> String? = { nil },
+         buttonJitter: JitterLevel? = nil, activeLayer: @escaping () -> String? = { nil },
          applyCommand: ((MacroStep, UInt64) -> Void)? = nil) {
         self.data = data
         self.preview = preview
+        self.buttonJitter = buttonJitter ?? (data.resolvedOptions.tapJitter ? .high : .none)
         self.activeLayer = activeLayer
         self.applyCommand = applyCommand
         if register {
@@ -403,15 +314,23 @@ final class GestureAction: Action {
                 return
             }
             stepStarted = now
-            begin(step)
+            if step.kind == .autoClick {
+                autoClickNextAt = now
+            } else {
+                begin(step)
+            }
         }
         guard let started = stepStarted else { return }
+        if step.kind == .autoClick {
+            playAutoClick(step, started: started, now: now)
+            return
+        }
         let duration = Double(max(0, step.durationMS)) / 1000
         let raw = duration == 0 ? 1 : min(1, (now - started) / duration)
         let progress = eased(raw, curve: step.easing)
         let origin = step.point.cgPoint
         switch step.kind {
-        case .tap, .tapBurst, .wait, .layer, .cursor, .stop:
+        case .tap, .tapBurst, .autoClick, .wait, .layer, .cursor, .stop:
             break
         case .swipe:
             let end = (step.endPoint ?? step.point).cgPoint
@@ -438,13 +357,30 @@ final class GestureAction: Action {
         }
         if raw >= 1 { advance(at: now) }
     }
+    private func playAutoClick(_ step: MacroStep, started: CFTimeInterval, now: CFTimeInterval) {
+        let end = started + Double(step.durationMS) / 1000
+        if now >= end {
+            advance(at: now)
+        } else if ids[0] != nil {
+            if now >= autoClickReleaseAt { endTouches(phase: .ended) }
+        } else if now >= autoClickNextAt {
+            begin(step)
+            autoClickReleaseAt = now + Double(step.autoClickHoldMS) / 1000
+            autoClickNextAt = now + Double(step.resolvedAutoClickIntervalMS) / 1000
+        }
+    }
+
     private func begin(_ step: MacroStep) {
         let origin = step.point.cgPoint
         positions[0] = origin
         switch step.kind {
         case .wait, .layer, .cursor, .stop:
             return
-        case .tap, .tapBurst, .swipe:
+        case .tap, .tapBurst, .autoClick:
+            positions[0] = InputResponse.jitteredClick(at: origin, diameter: max(12, data.transform.size.absoluteSize),
+                                                       level: buttonJitter)
+            emit(index: 0, phase: .began)
+        case .swipe:
             emit(index: 0, phase: .began)
         case .pinch:
             let radius = step.pinchStartRadius.absoluteSize
@@ -581,14 +517,14 @@ private final class GameplayInputHUD: UIView {
         }
         for gesture in map.gestureModels { badge(gesture.keyName, gesture.transform) }
         guard hintMode == 0 else { return }
-        context.setStrokeColor(UIColor.systemTeal.withAlphaComponent(0.8).cgColor)
+        context.setStrokeColor(EditorStyle.accent.withAlphaComponent(0.8).cgColor)
         context.setLineWidth(2)
         for point in active.values {
             context.strokeEllipse(in: CGRect(x: point.x - 8, y: point.y - 8, width: 16, height: 16))
         }
         let now = CACurrentMediaTime()
         for (point, time) in trail where now - time < 0.5 {
-            context.setFillColor(UIColor.systemTeal.withAlphaComponent(CGFloat(0.5 - (now - time))).cgColor)
+            context.setFillColor(EditorStyle.accent.withAlphaComponent(CGFloat(0.5 - (now - time))).cgColor)
             context.fillEllipse(in: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
         }
     }

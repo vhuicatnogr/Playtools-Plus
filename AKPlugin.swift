@@ -8,7 +8,6 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import ScreenCaptureKit
 
 // Add a lightweight struct so we can decode only the flag we care about
 private struct AKAppSettingsData: Codable {
@@ -70,50 +69,6 @@ class AKPlugin: NSObject, Plugin {
                 if let aspectRatio = self.aspectRatioSetting {
                     win.contentAspectRatio = aspectRatio
                 }
-        }
-    }
-
-    func sampleCenterRed(in window: NSObject, completion: @escaping (NSNumber?) -> Void) {
-        guard #available(macOS 15.2, *),
-              let window = window as? NSWindow, window.isKeyWindow, window.isVisible,
-              let content = window.contentView, let primaryScreen = NSScreen.screens.first else {
-            completion(nil)
-            return
-        }
-
-        let midpoint = CGPoint(x: content.bounds.midX, y: content.bounds.midY)
-        let backing = content.convertToBacking(CGRect(origin: midpoint, size: .zero)).origin
-        let patch = CGRect(x: floor(backing.x) - 2, y: floor(backing.y) - 2, width: 4, height: 4)
-        let inWindow = content.convert(content.convertFromBacking(patch), to: nil)
-        let onScreen = window.convertToScreen(inWindow)
-        guard window.screen?.frame.contains(onScreen) == true else {
-            completion(nil)
-            return
-        }
-        let captureRect = CGRect(x: onScreen.minX, y: primaryScreen.frame.maxY - onScreen.maxY,
-                                 width: onScreen.width, height: onScreen.height)
-        SCScreenshotManager.captureImage(in: captureRect) { image, _ in
-            guard let image = image, image.width >= 2, image.height >= 2,
-                  let center = image.cropping(to: CGRect(x: (image.width - 2) / 2, y: (image.height - 2) / 2,
-                                                       width: 2, height: 2)),
-                  let srgb = CGColorSpace(name: CGColorSpace.sRGB),
-                  let bitmap = CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8,
-                                         bytesPerRow: 8, space: srgb,
-                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
-                                            CGBitmapInfo.byteOrder32Big.rawValue),
-                  let bytes = bitmap.data?.assumingMemoryBound(to: UInt8.self) else {
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-
-            bitmap.setBlendMode(.copy)
-            bitmap.interpolationQuality = .none
-            bitmap.draw(center, in: CGRect(x: 0, y: 0, width: 2, height: 2))
-            let match = stride(from: 0, to: 16, by: 4).allSatisfy { offset in
-                bytes[offset] == 255 && bytes[offset + 1] == 0 &&
-                    bytes[offset + 2] == 0 && bytes[offset + 3] == 255
-            }
-            DispatchQueue.main.async { completion(NSNumber(value: match)) }
         }
     }
 
