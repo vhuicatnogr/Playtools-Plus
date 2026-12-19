@@ -51,6 +51,9 @@ public class ActionDispatcher {
             actions.append(GestureAction(data: gesture, buttonJitter: map.buttonJitter, activeLayer: { map.activeLayerID },
                 applyCommand: { step, generation in
                     AdvancedInputRuntime.shared.applyMacroCommand(step, generation: generation)
+                },
+                canStart: { key in
+                    !gesture.requiresHold || !KeyCodeNames.isMouseButton(key) || mode.cursorHidden()
                 }))
         }
         cursorHideNecessary =

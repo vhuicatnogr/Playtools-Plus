@@ -22,12 +22,14 @@ class Element: UIButton {
         layer.borderColor = UIColor.white.withAlphaComponent(0.40).cgColor
         setTitleColor(EditorStyle.text, for: .normal)
         titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
-        addTarget(editor.view, action: #selector(editor.view.pressed(sender:)), for: .touchUpInside)
         let recognizer = UIPanGestureRecognizer(target: editor.view, action: #selector(editor.view.dragged(_:)))
         addGestureRecognizer(recognizer)
         let doubleTap = UITapGestureRecognizer(target: editor.view, action: #selector(EditorView.openControlSettings(_:)))
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
+        let singleClick = UITapGestureRecognizer(target: editor.view, action: #selector(EditorView.clickedControl(_:)))
+        singleClick.require(toFail: doubleTap)
+        addGestureRecognizer(singleClick)
         isUserInteractionEnabled = true
         clipsToBounds = true
         titleLabel?.minimumScaleFactor = 0.5

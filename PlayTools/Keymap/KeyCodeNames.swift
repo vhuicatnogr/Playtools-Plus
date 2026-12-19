@@ -8,6 +8,16 @@ class KeyCodeNames {
     public static let middleMouseButton = "MMB"
     public static let mouseMove = "Mouse"
 
+    static func isMouseButton(_ name: String) -> Bool {
+        switch name {
+        case leftMouseButton, rightMouseButton, middleMouseButton:
+            return true
+        default:
+            guard name.hasPrefix("MBtn"), let number = Int(name.dropFirst(4)), number >= 3 else { return false }
+            return name == "MBtn\(number)"
+        }
+    }
+
     // Internal used names, not stored to keymap
     public static let scrollWheelScale = "ScrollWheelScale"
     public static let scrollWheelDrag = "ScrollWheelDrag"

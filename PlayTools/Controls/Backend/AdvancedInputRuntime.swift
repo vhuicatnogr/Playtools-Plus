@@ -234,11 +234,12 @@ final class GestureAction: Action {
     private var stepStarted: CFTimeInterval?
     private var stepReadyAt: CFTimeInterval = 0
 
-    private var triggerMode: TriggerMode { data.resolvedOptions.triggerMode }
+    private var triggerMode: TriggerMode { data.requiresHold ? .hold : data.resolvedOptions.triggerMode }
 
     init(data: GestureMapping, register: Bool = true, preview: Bool = false,
          buttonJitter: JitterLevel? = nil, activeLayer: @escaping () -> String? = { nil },
-         applyCommand: ((MacroStep, UInt64) -> Void)? = nil) {
+         applyCommand: ((MacroStep, UInt64) -> Void)? = nil,
+         canStart: @escaping (String) -> Bool = { _ in true }) {
         self.data = data
         self.preview = preview
         self.buttonJitter = buttonJitter ?? (data.resolvedOptions.tapJitter ? .high : .none)
@@ -247,7 +248,10 @@ final class GestureAction: Action {
         if register {
             let key = data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
                 (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName)
-            ActionDispatcher.register(key: key, handler: update)
+            ActionDispatcher.register(key: key) { [weak self] pressed in
+                guard !pressed || canStart(key) else { return }
+                self?.update(pressed: pressed)
+            }
         }
     }
     deinit {
@@ -358,9 +362,8 @@ final class GestureAction: Action {
         if raw >= 1 { advance(at: now) }
     }
     private func playAutoClick(_ step: MacroStep, started: CFTimeInterval, now: CFTimeInterval) {
-        let end = started + Double(step.durationMS) / 1000
-        if now >= end {
-            advance(at: now)
+        if (preview || Toucher.simulationOnly) && now - started >= 1 {
+            finish()
         } else if ids[0] != nil {
             if now >= autoClickReleaseAt { endTouches(phase: .ended) }
         } else if now >= autoClickNextAt {

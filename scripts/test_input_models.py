@@ -197,19 +197,28 @@ func verifyMacroScheduler() throws {
     ]
     let restoredAutoClick = try JSONDecoder().decode(GestureMapping.self, from: JSONEncoder().encode(automatic))
     try expect(restoredAutoClick.macroSteps.first?.resolvedAutoClickIntervalMS == 70, "auto-click interval persists")
-    try withMacroAction(restoredAutoClick) { _ in
-        try waitForMacro("auto-click did not advance to the next step") {
-            Toucher.snapshot().last.map { $0.phase == .ended && $0.point == nextPoint.cgPoint } ?? false
+    try expect(["LMB", "RMB", "MMB", "MBtn3", "MBtn12"].allSatisfy(KeyCodeNames.isMouseButton),
+               "standard and extra mouse buttons are recognized")
+    try expect(!["K", "cA", "Mouse", "FakeMouse", "MBtn", "MBtn2"].contains(where: KeyCodeNames.isMouseButton),
+               "keyboard, controller and internal input names are not mouse buttons")
+    try expect(restoredAutoClick.requiresHold, "auto-click overrides the saved run-once trigger")
+    try withMacroAction(restoredAutoClick) { action in
+        try waitForMacro("held auto-click stopped at the old duration") {
+            Toucher.snapshot().filter { $0.phase == .ended }.count >= 6
         }
-        let clicks = Toucher.snapshot().filter { $0.phase == .began && $0.point == center.cgPoint }
-        try expect(clicks.count >= 3 && clicks.count <= 5, "auto-click repeats for the configured duration")
+        PlayInput.touchQueue.sync { action.update(pressed: false) }
+        let clicks = Toucher.snapshot().filter { $0.phase == .began }
+        try expect(clicks.allSatisfy { $0.point == center.cgPoint }, "held auto-click does not run later steps")
         for pair in zip(clicks, clicks.dropFirst()) {
             try expect(pair.1.time - pair.0.time >= 0.069, "auto-click spaces click starts by the configured interval")
         }
-        try expect(Toucher.peakTouchCount == 1 && Toucher.activeCount == 0, "auto-click releases all clicks")
+        try expect(Toucher.peakTouchCount == 1 && Toucher.activeCount == 0, "release lifts the active touch")
     }
     var jittered = restoredAutoClick
-    jittered.macroSteps.insert(MacroStep(kind: .tapBurst, point: center, durationMS: 24, burstGapMS: 24), at: 1)
+    jittered.macroSteps = [
+        MacroStep(kind: .tapBurst, point: center, durationMS: 24, burstCount: 6, burstGapMS: 24),
+        MacroStep(kind: .tap, point: nextPoint, durationMS: 24)
+    ]
     try withMacroAction(jittered, preview: true, jitter: .low) { _ in
         let target = nextPoint.cgPoint
         try waitForMacro("jittered preview did not advance to the final tap") {
@@ -218,7 +227,7 @@ func verifyMacroScheduler() throws {
         let events = Toucher.snapshot()
         let starts = events.filter { $0.phase == .began }
         let repeated = starts.dropLast()
-        try expect(repeated.count >= 6 && Set(repeated.map { $0.point.x }).count > 1, "macro clicks resample jitter")
+        try expect(repeated.count == 6 && Set(repeated.map { $0.point.x }).count > 1, "macro clicks resample jitter")
         let radius = transform.size.absoluteSize / 2 * JitterLevel.low.buttonRadiusFraction
         try expect(repeated.allSatisfy { hypot($0.point.x - center.cgPoint.x, $0.point.y - center.cgPoint.y) <= radius + 0.001 },
                    "macro jitter uses the shared radius")

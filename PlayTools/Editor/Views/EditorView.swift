@@ -248,8 +248,17 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         setNeedsLayout()
         bringChromeForward()
     }
-    @objc func pressed(sender: UIButton!) {
-        if let element = sender as? Element {
+    @objc func clickedControl(_ sender: UITapGestureRecognizer) {
+        guard let element = sender.view as? Element, let control = element.model else { return }
+        if !editor.testMode && editor.focusedControl === control && !(control is JoystickModel) &&
+           !((control as? ChildButtonModel)?.parent is JoystickModel) {
+            if editor.captureShortcut == "mouseActivation" && control is MouseAreaModel {
+                editor.captureShortcut = nil
+                refreshChrome()
+            }
+            guard editor.captureShortcut == nil else { return }
+            editor.setKey(KeyCodeNames.leftMouseButton)
+        } else {
             editor.updateFocus(button: element)
             if editor.testMode { previewSelected() }
         }

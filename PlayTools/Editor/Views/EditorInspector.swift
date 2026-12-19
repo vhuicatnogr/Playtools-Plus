@@ -20,9 +20,6 @@ final class EditorInspector: UIView {
     private let title = UILabel()
     private let done = UIButton(type: .system)
     private let footer = UIStackView()
-    private lazy var bindLeftClick = inspectorButton("Bind LMB") { [weak self] in
-        self?.bindSelectedToLeftClick()
-    }
     private let divider = UIView()
     private let sidebar = UIStackView()
     private let categoryRowHeight: CGFloat = 34
@@ -82,7 +79,6 @@ final class EditorInspector: UIView {
 
         footer.spacing = 10
         footer.distribution = .fillEqually
-        footer.addArrangedSubview(bindLeftClick)
         footer.addArrangedSubview(inspectorButton("Preview selected") { editor.view.previewSelected() })
         footer.addArrangedSubview(inspectorButton("Delete control") { editor.removeControl() })
         addSubview(footer)
@@ -169,7 +165,6 @@ final class EditorInspector: UIView {
         if editor.view?.isEditingText == true || pickMacroPoint != nil { return }
         guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
-        bindLeftClick.isHidden = selected is JoystickModel
         let available = categories(for: selected)
         if displayedControl !== selected {
             displayedControl = selected
@@ -203,17 +198,11 @@ final class EditorInspector: UIView {
         }
     }
 
-    private func bindSelectedToLeftClick() {
-        guard let control = editor.selectedEditingControl, !(control is JoystickModel) else { return }
-        endEditing(true)
-        if editor.captureShortcut == "mouseActivation" { editor.captureShortcut = nil }
-        control.setKey(name: KeyCodeNames.leftMouseButton)
-        editor.view.refreshChrome()
-        editor.view.refreshSelection()
-    }
-
     private func positionFields(_ selected: ControlElement) {
-        addLabel("Click a control, then press its binding key. Arrow keys nudge 1 physical pixel.")
+        addLabel("Select a control, then press its binding key. Arrow keys nudge 1 physical pixel.")
+        if !(selected is JoystickModel) {
+            addLabel("Single-click the selected control again to bind it to LMB.")
+        }
         let transform = selected.editableTransform
         number("X ratio", value: transform.xCoord, limits: 0...1) { value in
             var transform = selected.editableTransform
@@ -255,6 +244,7 @@ final class EditorInspector: UIView {
             }
         }
         if selected is DraggableButtonModel {
+            addLabel("Set Button jitter in the floating toolbar. It varies where the drag starts.")
             activationMode(for: selected)
         } else if !options.layerSwitcher && (selected is ButtonModel || selected is GestureElementModel) {
             let triggers: [TriggerMode] = selected is GestureElementModel ? [.tap, .hold, .toggle, .macro] : [.tap, .hold, .toggle]
@@ -420,6 +410,10 @@ final class EditorInspector: UIView {
                 self?.macroChanged(model, rebuild: false)
             }
         }
+        if model.data.requiresHold {
+            addLabel("Hold the binding to run Auto-click. Release it to stop the sequence.")
+            return
+        }
         let modes: [TriggerMode] = [.macro, .hold, .toggle]
         addLabel("Trigger mode")
         let selectedMode = model.data.resolvedOptions.triggerMode
@@ -538,7 +532,6 @@ final class EditorInspector: UIView {
                       choices: MacroStepKind.allCases.map(macroStepTitle)) { [weak self] choice in
                 self?.updateMacroStep(model, index: index) { value in
                     let kind = MacroStepKind.allCases[choice]
-                    if kind == .autoClick && value.kind != .autoClick { value.durationMS = 1000 }
                     value.kind = kind
                     if value.kind.usesTouch { value.durationMS = max(16, value.durationMS) }
                     if value.kind == .swipe && value.endPoint == nil { value.endPoint = model.data.endPoint }
@@ -550,12 +543,11 @@ final class EditorInspector: UIView {
             number("Delay before this step (ms)", value: CGFloat(step.delayMS), limits: 0...60000, integer: true) { [weak self] value in
                 self?.updateMacroStep(model, index: index) { $0.delayMS = Int(value.rounded()) }
             }
-            if !step.kind.endsSequence {
+            if !step.kind.endsSequence && step.kind != .autoClick {
                 let title: String
                 switch step.kind {
                 case .wait: title = "Wait time (ms)"
                 case .tap, .tapBurst: title = "Finger-down time (ms)"
-                case .autoClick: title = "Auto-click duration (ms)"
                 default: title = "Movement duration (ms)"
                 }
                 let limits: ClosedRange<CGFloat> = (step.kind.usesTouch ? 16 : 0)...60000
@@ -572,6 +564,7 @@ final class EditorInspector: UIView {
                 }
             }
             if step.kind == .autoClick {
+                addLabel("Auto-click repeats while the binding is held and ends the sequence on release.")
                 number("Click interval (ms)", value: CGFloat(step.resolvedAutoClickIntervalMS),
                        limits: 32...1000, integer: true) { [weak self] value in
                     self?.updateMacroStep(model, index: index) { $0.autoClickIntervalMS = Int(value) }
@@ -619,7 +612,6 @@ final class EditorInspector: UIView {
                 var step = MacroStep(kind: kind, point: NormalizedPoint(x: model.data.transform.xCoord,
                                                                        y: model.data.transform.yCoord))
                 if kind == .wait { step.durationMS = 500 }
-                if kind == .autoClick { step.durationMS = 1000 }
                 if kind == .cursor { step.cursorMode = .unlocked }
                 if kind.endsSequence { step.durationMS = 0 }
                 if kind == .swipe { step.endPoint = model.data.endPoint; step.durationMS = 300 }

@@ -269,6 +269,10 @@ struct GestureMapping: BaseElement, Identifiable {
         return eligible.firstIndex(where: { $0.kind.endsSequence }).map { Array(eligible[...$0]) } ?? eligible
     }
 
+    var requiresHold: Bool {
+        kind == .tapChain && resolvedMacroSteps.contains { $0.kind == .autoClick }
+    }
+
     var resolvedMacroSteps: [MacroStep] {
         if !macroSteps.isEmpty { return macroSteps }
         if !tapSteps.isEmpty {
