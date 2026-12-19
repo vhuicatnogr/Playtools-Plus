@@ -30,7 +30,7 @@ A Layer Switcher palette item creates a positioned control, bound to F6 by defau
 
 Mouse-look defaults to no deadzone so small relative movements are preserved; joystick defaults retain a radial deadzone.
 
-To require a key while aiming, double-click a Mouse-Look Aim control, choose **Bind an activation key…**, and press a key such as Z. The editor displays **Mouse · Z** and gameplay hints display **Aim · Z**. Hold Z while moving the mouse; releasing Z ends its simulated touches. Choose **Use mouse without an activation key** to restore always-on camera input. Controller thumbstick camera bindings remain separate and keep their source name.
+To require a key while aiming, double-click a Mouse-Look Aim control, choose **Bind an activation key…**, and press a key such as Z. The editor displays **Mouse · Z** and gameplay hints display **Aim · Z**. Choose **Hold** to aim while Z is down or **Toggle** to start and stop aiming with successive presses. Key-activated drag buttons also offer **Hold** and **Toggle** in **Behavior**. Choose **Use mouse without an activation key** to restore always-on camera input. Controller thumbstick camera bindings remain separate and keep their source name.
 
 To change a keyboard joystick, click one of its four small direction buttons and press the replacement key. The summary follows the configured Up, Left, Down, Right keys, including repeated bindings such as **A A S D**. The same summary is used after saving with Command-K.
 
@@ -54,6 +54,12 @@ A macro runs an ordered list of touch actions from one binding. Existing tap cha
 6. Choose **Preview selected** to inspect the full sequence without sending touches to the game. Previews use the finite repeat count even when Continuous is selected. Save with Command-K, then try the binding in a safe game menu.
 
 For example, a Tap / Hold at X=0.5, Y=0.5 with 80 ms finger-down time, a 350 ms Wait, and a 300 ms Swipe from (0.5, 0.5) to (0.7, 0.5) presses the center, pauses, then drags right. Steps run sequentially; each touch ends before the next step begins. A pinch uses two simultaneous fingers within its step.
+
+### Repeat taps or toggle the cursor
+
+- In **Macro steps → Start from an example…**, choose **Auto-clicker** to create a repeating tap burst. Set its position, click count, finger-down time, and pause between clicks. Press the binding again to stop the preset, or change **Playback** to **Hold key** to stop on release.
+- Use **Pause between repeats** in **Playback** to space out full runs independently of the waits between steps.
+- Choose **Toggle cursor** from the examples, or set a **Set cursor** block to **Toggle**. A press swaps between pointer and camera input and ends the sequence. Give the macro a binding that differs from the toolbar's global cursor shortcut.
 
 ### Use one key to open and close a menu
 

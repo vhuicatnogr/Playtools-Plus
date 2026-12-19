@@ -138,9 +138,9 @@ struct TapStep: Codable {
 }
 
 enum MacroStepKind: String, Codable, CaseIterable {
-    case tap, wait, swipe, pinch, layer, cursor, stop
+    case tap, wait, swipe, pinch, layer, cursor, stop, tapBurst
 
-    var usesTouch: Bool { self == .tap || self == .swipe || self == .pinch }
+    var usesTouch: Bool { self == .tap || self == .tapBurst || self == .swipe || self == .pinch }
     var endsSequence: Bool { self == .layer || self == .cursor || self == .stop }
 }
 
@@ -166,10 +166,16 @@ struct MacroStep: Codable {
     var condition: MacroLayerCondition?
     var targetLayerID: String?
     var cursorMode: LayerCursorMode?
+    var toggleCursor: Bool?
+    var burstCount: Int?
+    var burstGapMS: Int?
+
+    var resolvedBurstCount: Int { burstCount ?? 3 }
+    var resolvedBurstGapMS: Int { burstGapMS ?? 100 }
 
     enum CodingKeys: String, CodingKey {
         case kind, point, endPoint, delayMS, durationMS, easing, pinchStartRadius, pinchEndRadius
-        case condition, targetLayerID, cursorMode
+        case condition, targetLayerID, cursorMode, toggleCursor, burstCount, burstGapMS
     }
 
     var isValid: Bool {
@@ -178,7 +184,7 @@ struct MacroStep: Codable {
             $0.x.isFinite && $0.y.isFinite && (0...1).contains($0.x) && (0...1).contains($0.y)
         }
         let minimumDuration = kind.usesTouch ? 16 : 0
-        return coordinatesValid && (0...60000).contains(delayMS) &&
+        return (2...64).contains(resolvedBurstCount) && (20...60000).contains(resolvedBurstGapMS) && coordinatesValid && (0...60000).contains(delayMS) &&
             (minimumDuration...60000).contains(durationMS) &&
             pinchStartRadius.isFinite && pinchEndRadius.isFinite &&
             (0...0.5).contains(pinchStartRadius) && (0...0.5).contains(pinchEndRadius)
@@ -200,6 +206,9 @@ extension MacroStep {
         condition = try values.decodeIfPresent(MacroLayerCondition.self, forKey: .condition)
         targetLayerID = try values.decodeIfPresent(String.self, forKey: .targetLayerID)
         cursorMode = try values.decodeIfPresent(LayerCursorMode.self, forKey: .cursorMode)
+        toggleCursor = try values.decodeIfPresent(Bool.self, forKey: .toggleCursor)
+        burstCount = try values.decodeIfPresent(Int.self, forKey: .burstCount)
+        burstGapMS = try values.decodeIfPresent(Int.self, forKey: .burstGapMS)
         guard isValid else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Macro coordinates, duration, delay or pinch radii are invalid"))
@@ -234,6 +243,7 @@ struct GestureMapping: BaseElement, Identifiable {
     var macroSteps: [MacroStep] = []
     var repeatCount: Int = 1
     var loops = false
+    var repeatGapMS: Int?
     var availableInAllLayers: Bool?
     var options: InputOptions?
 
@@ -268,7 +278,7 @@ struct GestureMapping: BaseElement, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, keyCode, keyName, transform, kind, endPoint, controlPoint
         case durationMS, easing, pinchStartRadius, pinchEndRadius, tapSteps, options
-        case macroSteps, repeatCount, loops, availableInAllLayers
+        case macroSteps, repeatCount, loops, repeatGapMS, availableInAllLayers
     }
 }
 
@@ -290,10 +300,11 @@ extension GestureMapping {
         macroSteps = try values.decodeIfPresent([MacroStep].self, forKey: .macroSteps) ?? []
         repeatCount = try values.decodeIfPresent(Int.self, forKey: .repeatCount) ?? 1
         loops = try values.decodeIfPresent(Bool.self, forKey: .loops) ?? false
+        repeatGapMS = try values.decodeIfPresent(Int.self, forKey: .repeatGapMS)
         availableInAllLayers = try values.decodeIfPresent(Bool.self, forKey: .availableInAllLayers)
         options = try values.decodeIfPresent(InputOptions.self, forKey: .options)
         guard (16...60000).contains(durationMS), tapSteps.count <= 128, macroSteps.count <= 128,
-              (1...64).contains(repeatCount),
+              (1...64).contains(repeatCount), (0...60000).contains(repeatGapMS ?? 0),
               tapSteps.allSatisfy({ (0...60000).contains($0.delayMS) }),
               macroSteps.allSatisfy({ $0.isValid }),
               pinchStartRadius.isFinite, pinchEndRadius.isFinite,

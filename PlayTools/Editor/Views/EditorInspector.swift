@@ -128,7 +128,7 @@ final class EditorInspector: UIView {
         }
         if control is JoystickModel { return [.position, .response, .movement] }
         if control is MouseAreaModel { return [.position, .activation, .response, .movement] }
-        if control is ButtonModel { return [.position, .behavior] }
+        if control is ButtonModel || control is DraggableButtonModel { return [.position, .behavior] }
         return [.position]
     }
 
@@ -240,7 +240,9 @@ final class EditorInspector: UIView {
                 selected.editableOptions = updated
             }
         }
-        if !options.layerSwitcher && (selected is ButtonModel || selected is GestureElementModel) {
+        if selected is DraggableButtonModel {
+            activationMode(for: selected)
+        } else if !options.layerSwitcher && (selected is ButtonModel || selected is GestureElementModel) {
             let triggers: [TriggerMode] = selected is GestureElementModel ? [.tap, .hold, .toggle, .macro] : [.tap, .hold, .toggle]
             let names = triggers.map { $0.rawValue.capitalized }
             addLabel("Trigger mode")
@@ -313,8 +315,14 @@ final class EditorInspector: UIView {
     }
 
     private func mouseActivationFields(_ mouse: MouseAreaModel) {
-        addLabel(mouse.data.activationKey.map { String(format: editorText("Hold %@ while moving the mouse to aim."), $0) }
-                 ?? "Mouse movement is always active in camera mode.")
+        if let key = mouse.data.activationKey {
+            let hint = mouse.editableOptions.triggerMode == .toggle
+                ? "Press %@ to start or stop mouse-look." : "Hold %@ while moving the mouse to aim."
+            addLabel(String(format: editorText(hint), key))
+            activationMode(for: mouse)
+        } else {
+            addLabel("Mouse movement is always active in camera mode.")
+        }
         action("Bind an activation key…") {
             editor.view.endEditing(true)
             editor.captureShortcut = "mouseActivation"
@@ -327,6 +335,16 @@ final class EditorInspector: UIView {
             self?.refresh()
             editor.view.chrome.refreshConflicts()
             editor.scheduleTestRefresh()
+        }
+    }
+
+    private func activationMode(for control: ControlElement) {
+        addLabel("Activation mode")
+        segment(["Hold", "Toggle"], selected: control.editableOptions.triggerMode == .toggle ? 1 : 0) { [weak self] index in
+            var options = control.editableOptions
+            options.triggerMode = index == 1 ? .toggle : .hold
+            control.editableOptions = options
+            self?.refresh()
         }
     }
 
@@ -399,6 +417,10 @@ final class EditorInspector: UIView {
             self?.macroChanged(model, rebuild: true)
         }
         addLabel("Run once completes the sequence. Hold cancels on key release. Toggle stops when you press the key again.")
+        number("Pause between repeats (ms)", value: CGFloat(model.data.repeatGapMS ?? 0),
+               limits: 0...60000, integer: true) { value in
+            model.data.repeatGapMS = Int(value)
+        }
         addLabel("Repeat mode")
         segment(["Counted repeats", "Continuous"], selected: model.data.loops ? 1 : 0) { [weak self] index in
             model.data.loops = index == 1
@@ -425,7 +447,7 @@ final class EditorInspector: UIView {
         examples.setTitle(editorText("Start from an example…"), for: .normal)
         styleInspectorButton(examples, prominent: true)
         examples.showsMenuAsPrimaryAction = true
-        var examplesList: [UIMenuElement] = ["Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in"].map { name in
+        var examplesList: [UIMenuElement] = ["Auto-clicker", "Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in", "Toggle cursor"].map { name in
             UIAction(title: editorText(name)) { [weak self] _ in self?.loadMacroExample(name, model: model) }
         }
         let layers = keymap.currentKeymap.layers
@@ -514,10 +536,18 @@ final class EditorInspector: UIView {
             }
             if !step.kind.endsSequence {
                 let title = step.kind == .wait ? "Wait time (ms)" :
-                    step.kind == .tap ? "Finger-down time (ms)" : "Movement duration (ms)"
+                    (step.kind == .tap || step.kind == .tapBurst) ? "Finger-down time (ms)" : "Movement duration (ms)"
                 let limits: ClosedRange<CGFloat> = (step.kind.usesTouch ? 16 : 0)...60000
                 number(title, value: CGFloat(step.durationMS), limits: limits, integer: true) { [weak self] value in
                     self?.updateMacroStep(model, index: index) { $0.durationMS = Int(value.rounded()) }
+                }
+            }
+            if step.kind == .tapBurst {
+                number("Clicks per burst", value: CGFloat(step.resolvedBurstCount), limits: 2...64, integer: true) { [weak self] value in
+                    self?.updateMacroStep(model, index: index) { $0.burstCount = Int(value) }
+                }
+                number("Pause between clicks (ms)", value: CGFloat(step.resolvedBurstGapMS), limits: 20...60000, integer: true) { [weak self] value in
+                    self?.updateMacroStep(model, index: index) { $0.burstGapMS = Int(value) }
                 }
             }
             if step.kind.usesTouch {
@@ -617,6 +647,7 @@ final class EditorInspector: UIView {
     private func macroStepTitle(_ kind: MacroStepKind) -> String {
         switch kind {
         case .tap: return editorText("Tap / Hold")
+        case .tapBurst: return editorText("Tap burst")
         case .layer: return editorText("Switch layer")
         case .cursor: return editorText("Set cursor")
         case .stop: return editorText("Stop sequence")
@@ -667,11 +698,13 @@ final class EditorInspector: UIView {
             }
         }
         if step.kind == .cursor {
-            let modes: [LayerCursorMode] = [.unlocked, .locked]
-            let selected = step.cursorMode == .locked ? LayerCursorMode.locked : .unlocked
-            macroMenu(editorText("Cursor"), selected: editorText(selected.rawValue.capitalized),
-                      choices: modes.map { editorText($0.rawValue.capitalized) }) { [weak self] choice in
-                self?.updateMacroStep(model, index: index) { $0.cursorMode = modes[choice] }
+            let choices = ["Unlocked", "Locked", "Toggle"].map(editorText)
+            let selected = step.toggleCursor == true ? 2 : (step.cursorMode == .locked ? 1 : 0)
+            macroMenu(editorText("Cursor"), selected: choices[selected], choices: choices) { [weak self] choice in
+                self?.updateMacroStep(model, index: index) {
+                    $0.cursorMode = choice == 1 ? .locked : .unlocked
+                    $0.toggleCursor = choice == 2 ? true : nil
+                }
                 self?.editorRefresh()
             }
         }
@@ -705,6 +738,21 @@ final class EditorInspector: UIView {
         let center = NormalizedPoint(x: model.data.transform.xCoord, y: model.data.transform.yCoord)
         let end = NormalizedPoint(x: min(1, center.x + 0.18), y: center.y)
         switch name {
+        case "Auto-clicker":
+            var options = model.data.resolvedOptions
+            options.triggerMode = .toggle
+            model.data.options = options
+            model.data.loops = true
+            model.data.repeatCount = 1
+            model.data.repeatGapMS = 100
+            model.data.macroSteps = [MacroStep(kind: .tapBurst, point: center, durationMS: 40)]
+        case "Toggle cursor":
+            var options = model.data.resolvedOptions
+            options.triggerMode = .macro
+            model.data.options = options
+            model.data.loops = false
+            model.data.repeatCount = 1
+            model.data.macroSteps = [MacroStep(kind: .cursor, point: center, durationMS: 0, toggleCursor: true)]
         case "Double tap":
             model.data.macroSteps = [MacroStep(kind: .tap, point: center, durationMS: 60),
                                      MacroStep(kind: .tap, point: center, delayMS: 100, durationMS: 60)]

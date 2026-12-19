@@ -156,7 +156,8 @@ final class AdvancedInputRuntime {
                 keymap.selectLayer(id: step.targetLayerID)
                 self.applyLayerCursor(force: true)
             } else if step.kind == .cursor {
-                let next: ControlModeLiteral = step.cursorMode == .locked ? .cameraRotate : .arbitraryClick
+                let lock = step.toggleCursor == true ? !mode.cursorHidden() : step.cursorMode == .locked
+                let next: ControlModeLiteral = lock ? .cameraRotate : .arbitraryClick
                 if !(mode == next) { mode.set(next) }
             }
         }
@@ -226,6 +227,7 @@ final class GestureAction: Action {
     private var steps: [MacroStep] = []
     private var stepIndex = 0
     private var completedCycles = 0
+    private var completedBurstTaps = 0
     private var stepStarted: CFTimeInterval?
     private var stepReadyAt: CFTimeInterval = 0
 
@@ -266,6 +268,7 @@ final class GestureAction: Action {
         let serial = runSerial
         generation = InputRuntimeState.generation
         completedCycles = 0
+        completedBurstTaps = 0
         stepIndex = 0
         stepStarted = nil
         if data.kind == .tapChain {
@@ -315,7 +318,7 @@ final class GestureAction: Action {
         let progress = eased(raw, curve: step.easing)
         let origin = step.point.cgPoint
         switch step.kind {
-        case .tap, .wait, .layer, .cursor, .stop:
+        case .tap, .tapBurst, .wait, .layer, .cursor, .stop:
             break
         case .swipe:
             let end = (step.endPoint ?? step.point).cgPoint
@@ -348,7 +351,7 @@ final class GestureAction: Action {
         switch step.kind {
         case .wait, .layer, .cursor, .stop:
             return
-        case .tap, .swipe:
+        case .tap, .tapBurst, .swipe:
             emit(index: 0, phase: .began)
         case .pinch:
             let radius = step.pinchStartRadius.absoluteSize
@@ -361,6 +364,16 @@ final class GestureAction: Action {
     private func advance(at now: CFTimeInterval) {
         endTouches(phase: .ended)
         stepStarted = nil
+        let step = steps[stepIndex]
+        if step.kind == .tapBurst {
+            completedBurstTaps += 1
+            if completedBurstTaps < step.resolvedBurstCount {
+                stepReadyAt = now + Double(step.resolvedBurstGapMS) / 1000
+                return
+            }
+            completedBurstTaps = 0
+        }
+        var delay = 0
         stepIndex += 1
         if stepIndex == steps.count {
             completedCycles += 1
@@ -368,8 +381,9 @@ final class GestureAction: Action {
                 repeatCount: data.repeatCount, loops: data.loops, triggerMode: triggerMode,
                 pressed: pressed, preview: preview) else { finish(); return }
             stepIndex = 0
+            delay = data.repeatGapMS ?? 0
         }
-        stepReadyAt = now + Double(steps[stepIndex].delayMS) / 1000
+        stepReadyAt = now + Double(delay + steps[stepIndex].delayMS) / 1000
     }
     private func eased(_ raw: Double, curve: GestureEasing) -> CGFloat {
         switch curve {

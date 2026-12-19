@@ -173,6 +173,21 @@ func verifyMacroScheduler() throws {
         try expect(beginnings[1].time - endings[0].time >= 0.045, "wait plus next-step delay are sequential")
         try expect(Toucher.peakTouchCount == 2 && Toucher.activeCount == 0, "pinch is two-finger and every step releases")
     }
+    var burst = GestureMapping(kind: .tapChain, transform: transform)
+    burst.repeatCount = 2
+    burst.repeatGapMS = 95
+    burst.macroSteps = [MacroStep(kind: .tapBurst, point: NormalizedPoint(x: 0.5, y: 0.5),
+                                  durationMS: 24, burstCount: 3, burstGapMS: 35)]
+    let restoredBurst = try JSONDecoder().decode(GestureMapping.self, from: JSONEncoder().encode(burst))
+    try withMacroAction(restoredBurst) { _ in
+        try waitForMacro("tap bursts did not finish") {
+            Toucher.snapshot().filter { $0.phase == .ended }.count == 6
+        }
+        let touches = Toucher.snapshot()
+        try expect(touches.count == 12 && Toucher.peakTouchCount == 1, "two bursts release all six taps")
+        try expect(touches[2].time - touches[1].time >= 0.035, "burst leaves the requested gap between taps")
+        try expect(touches[6].time - touches[5].time >= 0.095, "repeat pause is applied only between bursts")
+    }
     let open = NormalizedPoint(x: 0.2, y: 0.3)
     let closeButton = NormalizedPoint(x: 0.9, y: 0.1)
     let shop = "shop"

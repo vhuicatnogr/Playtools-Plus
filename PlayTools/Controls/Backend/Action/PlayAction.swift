@@ -141,32 +141,56 @@ class ButtonAction: Action {
 final class DraggableButtonAction: ButtonAction {
     override var jitterDiameter: CGFloat { DragButtonGeometry.triggerDiameter(in: super.jitterDiameter) }
 
+    private static weak var activeDrag: DraggableButtonAction?
     private var releasePoint = CGPoint.zero
     private var temporarilyHidden = false
     override func update(pressed: Bool) {
         guard self.pressed != pressed else { return }
         self.pressed = pressed
-        if pressed {
-            releasePoint = startingPoint()
-            Toucher.touchcam(point: releasePoint, phase: .began, tid: &id,
-                             actionName: "DraggableButton", keyName: keyName)
-            ActionDispatcher.register(key: KeyCodeNames.mouseMove, handler: onMouseMoved, priority: .DRAGGABLE)
-            if !mode.cursorHidden() {
-                temporarilyHidden = true
-                DispatchQueue.main.async { AKInterface.shared?.hideCursor() }
+        if options.triggerMode == .toggle {
+            guard pressed else { return }
+            if id != nil {
+                finishDrag(phase: .ended)
+                return
             }
-        } else { invalidate() }
+        } else if !pressed {
+            finishDrag(phase: .ended)
+            return
+        }
+        startDrag()
+    }
+
+    private func startDrag() {
+        Self.activeDrag?.invalidate()
+        releasePoint = startingPoint()
+        Toucher.touchcam(point: releasePoint, phase: .began, tid: &id,
+                         actionName: "DraggableButton", keyName: keyName)
+        guard id != nil else { return }
+        Self.activeDrag = self
+        ActionDispatcher.register(key: KeyCodeNames.mouseMove, handler: onMouseMoved, priority: .DRAGGABLE)
+        if !mode.cursorHidden() {
+            temporarilyHidden = true
+            DispatchQueue.main.async { AKInterface.shared?.hideCursor() }
+        }
     }
     private func onMouseMoved(_ deltaX: CGFloat, _ deltaY: CGFloat) {
+        guard id != nil else { return }
         releasePoint = InputResponse.bounded(CGPoint(x: releasePoint.x + deltaX, y: releasePoint.y - deltaY))
         Toucher.touchcam(point: releasePoint, phase: .moved, tid: &id,
                          actionName: "DraggableButton", keyName: keyName)
     }
     override func invalidate() {
-        ActionDispatcher.unregister(key: KeyCodeNames.mouseMove)
-        Toucher.touchcam(point: releasePoint, phase: .cancelled, tid: &id,
-                         actionName: "DraggableButton", keyName: keyName)
         pressed = false
+        finishDrag(phase: .cancelled)
+    }
+
+    private func finishDrag(phase: UITouch.Phase) {
+        if Self.activeDrag === self {
+            Self.activeDrag = nil
+            ActionDispatcher.unregister(key: KeyCodeNames.mouseMove)
+        }
+        Toucher.touchcam(point: releasePoint, phase: phase, tid: &id,
+                         actionName: "DraggableButton", keyName: keyName)
         if temporarilyHidden {
             temporarilyHidden = false
             DispatchQueue.main.async { if !mode.cursorHidden() { AKInterface.shared?.unhideCursor() } }
@@ -358,6 +382,7 @@ final class CameraAction: Action {
     private let swipeScale2 = SwipeAction(actionName: "Zoom2", keyName: "ScrollWheel")
     private var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
     private var activationPressed: Bool
+    private var activationKeyDown = false
     init(data: MouseArea) {
         self.data = data
         options = data.resolvedOptions
@@ -377,8 +402,15 @@ final class CameraAction: Action {
         swipeMove.move(from: { self.center }, deltaX: movement.dx, deltaY: movement.dy)
     }
     private func activationUpdated(_ pressed: Bool) {
-        activationPressed = pressed
-        if !pressed {
+        guard activationKeyDown != pressed else { return }
+        activationKeyDown = pressed
+        if options.triggerMode == .toggle {
+            guard pressed else { return }
+            activationPressed.toggle()
+        } else {
+            activationPressed = pressed
+        }
+        if !activationPressed {
             swipeMove.doLiftOff()
             swipeScale1.doLiftOff()
             swipeScale2.doLiftOff()
@@ -397,6 +429,7 @@ final class CameraAction: Action {
         }
     }
     func invalidate() {
+        activationKeyDown = false
         activationPressed = data.activationKey == nil
         swipeMove.invalidate()
         swipeScale1.invalidate()
