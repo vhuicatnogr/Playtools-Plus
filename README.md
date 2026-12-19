@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-Hans.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
 
-**[Download PlayTools Plus framework ZIP · Build 53](downloads/PlayTools.framework.zip?raw=true)** · [Installation](#install-the-framework)
+**[Download PlayTools Plus framework ZIP · Build 56](downloads/PlayTools.framework.zip?raw=true)** · [Installation](#install-the-framework)
 
 **An enhanced PlayTools framework for PlayCover.**
 
