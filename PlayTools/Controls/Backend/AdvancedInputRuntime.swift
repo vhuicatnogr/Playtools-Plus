@@ -15,6 +15,8 @@ final class AdvancedInputRuntime {
     private var pressedShortcuts = Set<String>()
     private var previews: [GestureAction] = []
     private var hud: GameplayInputHUD?
+    private let centerRed = CenterRedIndicator()
+    private var centerRedKeyDown = false
     private weak var gameWindow: UIWindow?
     private weak var nativeGameWindow: NSObject?
     private var resumeCameraOnFocus = false
@@ -81,6 +83,8 @@ final class AdvancedInputRuntime {
             refreshHUD()
         } else {
             InputRuntimeState.setFocused(false)
+            centerRed.pause()
+            centerRedKeyDown = false
             pressedShortcuts.removeAll()
             keymap.resetHeldLayers()
             ActionDispatcher.invalidateActions()
@@ -88,8 +92,20 @@ final class AdvancedInputRuntime {
             if mode.cursorHidden(), !EditorController.shared.editorMode { mode.set(.arbitraryClick) }
         }
     }
-    func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool) -> Bool {
+    func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool, ctrlModified: Bool) -> Bool {
+        if keycode == 29 && !pressed && centerRedKeyDown {
+            centerRedKeyDown = false
+            return true
+        }
         guard settings.keymapping, InputRuntimeState.acceptsInput, !(mode == .textInput) else { return false }
+        if keycode == 29 && !(mode == .editor) && !EditorController.shared.editorMode && !ctrlModified {
+            if !isRepeat && !centerRedKeyDown {
+                centerRedKeyDown = true
+                centerRed.enabled.toggle()
+                refreshHUD()
+            }
+            return true
+        }
         if mode == .editor && EditorController.shared.view?.isEditingText == true { return false }
         let name = KeyCodeNames.virtualCodes[keycode] ?? "Btn"
         if !(mode == .editor) {
@@ -193,7 +209,7 @@ final class AdvancedInputRuntime {
             DispatchQueue.main.async { self.refreshHUD() }
             return
         }
-        guard let window = screen.keyWindow else { return }
+        guard let window = screen.keyWindow else { centerRed.pause(); return }
         if !EditorController.shared.editorMode {
             gameWindow = window
             nativeGameWindow = window.nsWindow
@@ -207,9 +223,86 @@ final class AdvancedInputRuntime {
             window.addSubview(view)
             hud = view
         }
+        if !EditorController.shared.editorMode && !(mode == .textInput) && InputRuntimeState.acceptsInput {
+            centerRed.show(in: window)
+        } else {
+            centerRed.pause()
+        }
         hud?.hintMode = hudMode
         hud?.isHidden = hudMode == 2 || EditorController.shared.editorMode
         hud?.setNeedsDisplay()
+    }
+}
+
+private final class CenterRedIndicator {
+    var enabled = false
+    private var timer: Timer?
+    private var inFlight = false
+    private var generation = 0
+    private weak var window: UIWindow?
+    private let badge = UILabel()
+
+    init() {
+        badge.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        badge.textAlignment = .center
+        badge.textColor = .white
+        badge.layer.cornerRadius = 6
+        badge.clipsToBounds = true
+        badge.isUserInteractionEnabled = false
+        badge.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+    }
+
+    func show(in window: UIWindow) {
+        guard enabled else { pause(); return }
+        if self.window !== window {
+            pause()
+            self.window = window
+            window.addSubview(badge)
+        }
+        let safe = window.bounds.inset(by: window.safeAreaInsets)
+        let width = max(0, min(224, safe.width - 24))
+        badge.frame = CGRect(x: safe.maxX - width - 12, y: safe.minY + 12, width: width, height: 29)
+        window.bringSubviewToFront(badge)
+        guard timer == nil else { return }
+        updateStatus(nil, waiting: true)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            self?.sample()
+        }
+        sample()
+    }
+
+    func pause() {
+        generation += 1
+        timer?.invalidate()
+        timer = nil
+        badge.removeFromSuperview()
+        window = nil
+    }
+
+    private func sample() {
+        guard !inFlight else { return }
+        guard let nativeWindow = window?.nsWindow,
+              let capture = AKInterface.shared?.sampleCenterRed else {
+            updateStatus(nil)
+            return
+        }
+        inFlight = true
+        let expected = generation
+        capture(nativeWindow) { [weak self] result in
+            guard let self = self else { return }
+            self.inFlight = false
+            guard self.generation == expected else { return }
+            self.updateStatus(result?.boolValue)
+        }
+    }
+
+    private func updateStatus(_ match: Bool?, waiting: Bool = false) {
+        if let match = match {
+            badge.text = editorText(match ? "#FF0000 · Press Y" : "0 · Checking center color")
+        } else {
+            badge.text = editorText(waiting ? "0 · Starting color check" : "0 · Capture unavailable")
+        }
+        badge.backgroundColor = match == true ? .red : UIColor(white: 0.12, alpha: 0.92)
     }
 }
 

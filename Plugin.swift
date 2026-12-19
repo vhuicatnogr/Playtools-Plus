@@ -30,5 +30,6 @@ public protocol Plugin: NSObjectProtocol {
     func setupMouseButton(left: Bool, right: Bool, _ consumed: @escaping (Int, Bool) -> Bool)
     func setupScrollWheel(_ onMoved: @escaping (CGFloat, CGFloat) -> Bool)
     func urlForApplicationWithBundleIdentifier(_ value: String) -> URL?
+    @objc optional func sampleCenterRed(in window: NSObject, completion: @escaping (NSNumber?) -> Void)
     func setMenuBarVisible(_ value: Bool)
 }
