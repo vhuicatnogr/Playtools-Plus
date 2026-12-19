@@ -46,11 +46,18 @@ enum InputResponse {
         return CGPoint(x: center.x + x * radius / distance, y: center.y + y * radius / distance)
     }
 
-    static func stickFlick(around point: CGPoint, center: CGPoint, angle: CGFloat) -> CGPoint {
-        let dx = point.x - center.x
-        let dy = point.y - center.y
-        return CGPoint(x: center.x + dx * cos(angle) - dy * sin(angle),
-                       y: center.y + dx * sin(angle) + dy * cos(angle))
+    static func stickWaypoint<R: RandomNumberGenerator>(around target: CGPoint, center: CGPoint,
+        radius: CGFloat, jitter: JitterLevel, using generator: inout R) -> CGPoint {
+        let dx = target.x - center.x
+        let dy = target.y - center.y
+        let distance = min(radius, hypot(dx, dy))
+        guard jitter != .none, distance > 0 else { return target }
+        let angle = atan2(dy, dx) + CGFloat.random(
+            in: -jitter.joystickJitterAngle...jitter.joystickJitterAngle, using: &generator)
+        let spread = distance * jitter.joystickDepthFraction
+        // Sample only valid distances so a full tilt can still vary in depth.
+        let depth = CGFloat.random(in: (distance - spread)...min(radius, distance + spread), using: &generator)
+        return CGPoint(x: center.x + cos(angle) * depth, y: center.y + sin(angle) * depth)
     }
 
     static func bounded(_ point: CGPoint) -> CGPoint {
@@ -180,8 +187,9 @@ class ContinuousJoystickAction: Action {
     private var transitionStarted: CFTimeInterval = 0
     private var transitionOrigin = CGPoint.zero
     private var transitionBend: CGFloat = 0
-    private var nextFlickAt: CFTimeInterval = 0
-    private var flickAngle: CGFloat = 0
+    private var transitionDuration: TimeInterval = 0
+    private var waypoint = CGPoint.zero
+    private var random = SystemRandomNumberGenerator()
     private let jitter: JitterLevel
     var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
     var radius: CGFloat { data.transform.size.absoluteSize / 2 }
@@ -246,56 +254,46 @@ class ContinuousJoystickAction: Action {
         guard id != nil else { return }
         targetPosition = point
         transitionOrigin = renderedPosition
-        let side: CGFloat = Bool.random() ? 1 : -1
-        transitionBend = side * CGFloat.random(in: 0.6...1) * jitter.joystickFlickAngle
+        waypoint = InputResponse.stickWaypoint(around: point, center: center, radius: radius,
+                                               jitter: jitter, using: &random)
+        transitionBend = CGFloat.random(in: -0.1...0.1, using: &random)
         transitionStarted = CACurrentMediaTime()
-        nextFlickAt = transitionStarted + jitter.joystickTransitionDuration + Double.random(in: 0.18...0.45)
-        flickAngle = 0
+        transitionDuration = jitter.joystickTransitionDuration
         transitionGeneration = InputRuntimeState.generation
         transitionTick?.cancel()
         scheduleTransitionTick()
     }
 
-    private func scheduleTransitionTick(after delay: TimeInterval = 0.012) {
+    private func scheduleTransitionTick() {
         let tick = DispatchWorkItem { [weak self] in self?.advanceTransition() }
         transitionTick = tick
-        PlayInput.touchQueue.asyncAfter(deadline: .now() + delay, execute: tick)
+        PlayInput.touchQueue.asyncAfter(deadline: .now() + .milliseconds(12), execute: tick)
     }
 
     private func advanceTransition() {
         transitionTick = nil
         guard transitionGeneration == InputRuntimeState.generation, id != nil else { return }
         let now = CACurrentMediaTime()
-        let progress = CGFloat((now - transitionStarted) / jitter.joystickTransitionDuration)
-        let point: CGPoint
-        if progress < 1 {
-            point = InputResponse.stickTransition(from: transitionOrigin, to: targetPosition,
-                progress: progress, bend: transitionBend, center: center, radius: radius)
-        } else {
-            if now >= nextFlickAt {
-                if flickAngle == 0 {
-                    let side: CGFloat = Bool.random() ? 1 : -1
-                    flickAngle = side * CGFloat.random(in: 0.45...1) * jitter.joystickFlickAngle
-                    nextFlickAt = now + 0.035
-                } else {
-                    flickAngle = 0
-                    nextFlickAt = now + Double.random(in: 0.18...0.45)
-                }
-            }
-            point = InputResponse.stickFlick(around: targetPosition, center: center, angle: flickAngle)
-        }
+        let progress = CGFloat((now - transitionStarted) / transitionDuration)
+        let point = InputResponse.stickTransition(from: transitionOrigin, to: waypoint,
+            progress: progress, bend: transitionBend, center: center, radius: radius)
         let bounded = InputResponse.bounded(point)
         if bounded != renderedPosition {
             renderedPosition = bounded
             move(bounded)
         }
-        if id != nil {
-            if progress < 1 || (flickAngle == 0 && bounded != InputResponse.bounded(targetPosition)) {
-                scheduleTransitionTick()
-            } else {
-                scheduleTransitionTick(after: max(0, nextFlickAt - now))
-            }
+        guard id != nil else { return }
+        if progress >= 1 {
+            transitionOrigin = renderedPosition
+            waypoint = InputResponse.stickWaypoint(around: targetPosition, center: center, radius: radius,
+                                                   jitter: jitter, using: &random)
+            transitionBend = 0
+            transitionStarted = now
+            // Mix short flicks with slower movement between samples.
+            transitionDuration = Bool.random(using: &random) ?
+                Double.random(in: 0.025...0.065, using: &random) : Double.random(in: 0.085...0.22, using: &random)
         }
+        scheduleTransitionTick()
     }
 
     private func move(_ point: CGPoint) {

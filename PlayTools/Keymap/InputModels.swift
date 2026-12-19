@@ -19,12 +19,21 @@ enum JitterLevel: String, Codable, CaseIterable {
         }
     }
 
-    var joystickFlickAngle: CGFloat {
+    var joystickJitterAngle: CGFloat {
         switch self {
         case .none: return 0
-        case .low: return .pi / 120
-        case .medium: return .pi / 52
-        case .high: return .pi / 30
+        case .low: return .pi / 100
+        case .medium: return .pi / 50
+        case .high: return .pi / 25
+        }
+    }
+
+    var joystickDepthFraction: CGFloat {
+        switch self {
+        case .none: return 0
+        case .low: return 0.015
+        case .medium: return 0.035
+        case .high: return 0.065
         }
     }
 

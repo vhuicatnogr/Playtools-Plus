@@ -501,8 +501,25 @@ do {
     try expect(close(quietMouse.dx, 0) && close(quietMouse.dy, 0), "mouse deadzone suppresses small deltas")
     let stickTarget = CGPoint(x: 10, y: 0)
     try expect(DragButtonGeometry.triggerDiameter(in: 90) == 30, "drag button uses inner trigger diameter")
-    let flick = InputResponse.stickFlick(around: CGPoint(x: 10, y: 0), center: .zero, angle: .pi / 30)
-    try expect(flick.y > 0 && close(hypot(flick.x, flick.y), 10), "held flick changes direction within the same radius")
+    struct StickTestRandom: RandomNumberGenerator {
+        var seed: UInt64 = 27
+
+        mutating func next() -> UInt64 {
+            seed = seed &* 6364136223846793005 &+ 1
+            return seed
+        }
+    }
+    var random = StickTestRandom()
+    let samples = (0..<64).map { _ in
+        InputResponse.stickWaypoint(around: stickTarget, center: .zero, radius: 10, jitter: .high, using: &random)
+    }
+    let depths = samples.map { hypot($0.x, $0.y) }
+    try expect(Set(depths.map { Int($0 * 100) }).count > 10, "full tilt varies across many depths")
+    try expect(samples.contains { $0.y > 0 } && samples.contains { $0.y < 0 }, "waypoints vary on both sides")
+    try expect(depths.allSatisfy { (9.35...10.000001).contains($0) }, "waypoints stay inside stick radius")
+    let idle = InputResponse.stickWaypoint(around: .zero, center: .zero, radius: 10, jitter: .high, using: &random)
+    let disabled = InputResponse.stickWaypoint(around: stickTarget, center: .zero, radius: 10, jitter: .none, using: &random)
+    try expect(idle == .zero && disabled == stickTarget, "neutral and disabled stick positions remain exact")
     let stickMidway = InputResponse.stickTransition(from: .zero, to: stickTarget, progress: 0.5,
                                                   bend: 0.08, center: .zero, radius: 10)
     try expect(stickMidway.x > 0 && stickMidway.x < 10 && stickMidway.y > 0,

@@ -22,7 +22,7 @@ Click empty canvas space to create a button immediately, then press its input. W
 
 Button trigger modes include Hold, Tap and Toggle. In the first row of the editor toolbar, **Button jitter** applies to all touch buttons in the profile. On a draggable button, the sampled area is the small inner trigger circle. **None** starts each touch at the center. **Low**, **Medium**, and **High** sample within 25%, 55%, and 100% of the button radius. A draggable button then follows the normal drag behavior. Older profiles can show **Legacy** until you select a level, so their existing individual button settings still work.
 
-**Stick jitter** applies to all joysticks in the profile. **None** keeps the original response. The other levels bend the transition toward the target and add short, randomly timed sideways flicks while you hold a direction. The flick preserves the target's distance from the joystick center. Releasing the input ends the touch immediately.
+**Stick jitter** applies to all joysticks in the profile. **None** keeps the original response. The other levels continuously sample nearby points with varying angles and tilt distances while you hold a direction. Movement alternates between short flicks and slower transitions within the stick radius. Releasing the input ends the touch immediately.
 
 Compound sequences use a gesture mapping. Joystick options include deadzone, linear or exponential response, walk radius, sprint threshold and sprint key. Keyboard diagonals are normalized to avoid a faster diagonal; the default sprint modifier is left Shift. Mouse-look options provide separate X/Y sensitivity, acceleration and an edge margin for lifting and re-centering the virtual drag before reaching the content boundary.
 
