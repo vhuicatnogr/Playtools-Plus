@@ -136,8 +136,8 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
         let origin = chrome.draggedOrigin ?? CGPoint(x: safe.midX - width / 2, y: safe.minY + 8)
         chrome.frame = CGRect(x: min(max(safe.minX, origin.x), safe.maxX - width),
                               y: min(max(safe.minY, origin.y), safe.maxY - height), width: width, height: height)
-        let inspectorWidth = max(1, min(320, safe.width - 16))
-        let inspectorHeight = min(560, max(1, safe.height - 16))
+        let inspectorWidth = max(1, min(620, safe.width - 24))
+        let inspectorHeight = min(620, max(1, safe.height - 24))
         inspector.frame = CGRect(x: min(max(safe.minX, safe.midX - inspectorWidth / 2 + inspector.floatingOffset.x), safe.maxX - inspectorWidth),
                                  y: min(max(safe.minY, safe.midY - inspectorHeight / 2 + inspector.floatingOffset.y), safe.maxY - inspectorHeight),
                                  width: inspectorWidth, height: inspectorHeight)
@@ -148,8 +148,8 @@ final class EditorView: UIView, UIGestureRecognizerDelegate, UIDropInteractionDe
     }
     func bringChromeForward() {
         bringSubviewToFront(chrome)
-        bringSubviewToFront(inspector)
         handles.forEach { bringSubviewToFront($0) }
+        bringSubviewToFront(inspector)
     }
     func refreshChrome() { chrome.refresh(); setNeedsLayout() }
     func refreshSelection() {

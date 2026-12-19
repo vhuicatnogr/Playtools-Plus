@@ -2,63 +2,204 @@ import Foundation
 import UIKit
 
 final class EditorInspector: UIView {
+    private enum Category: String {
+        case position = "Position & size"
+        case behavior = "Behavior"
+        case response = "Response"
+        case movement = "Movement"
+        case activation = "Activation"
+        case gesture = "Gesture"
+        case playback = "Playback"
+        case blocks = "Macro steps"
+    }
+
     var floatingOffset = CGPoint.zero
     var isPresented = false
+    var pickMacroPoint: ((CGPoint) -> Void)?
+    private let header = UIView()
+    private let title = UILabel()
+    private let done = UIButton(type: .system)
+    private let footer = UIStackView()
+    private let divider = UIView()
+    private let sidebar = UIStackView()
+    private let categoryRowHeight: CGFloat = 34
+    private let compactNavigation = UIButton(type: .system)
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private var category: Category = .position
+    private weak var displayedControl: ControlElement?
+    private var expandedMacroStep: Int?
+    private weak var expandedStepHeader: UIButton?
+
+    init() {
+        super.init(frame: .zero)
+        EditorStyle.configurePanel(self)
+        backgroundColor = UIColor(white: 0.10, alpha: 1)
+        header.backgroundColor = UIColor(white: 0.15, alpha: 1)
+        addSubview(header)
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.textColor = EditorStyle.text
+        title.lineBreakMode = .byTruncatingTail
+        header.addSubview(title)
+        header.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
+        done.setTitle(editorText("Done"), for: .normal)
+        styleInspectorButton(done, prominent: true)
+        done.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
+        header.addSubview(done)
+
+        sidebar.axis = .vertical
+        sidebar.distribution = .fillEqually
+        sidebar.spacing = 5
+        addSubview(sidebar)
+        styleInspectorButton(compactNavigation)
+        compactNavigation.showsMenuAsPrimaryAction = true
+        addSubview(compactNavigation)
+        divider.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        addSubview(divider)
+
+        scroll.indicatorStyle = .white
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.verticalScrollIndicatorInsets = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 7)
+        scroll.keyboardDismissMode = .interactive
+        addSubview(scroll)
+        scroll.addSubview(stack)
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 18, leading: 16, bottom: 22, trailing: 28)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
+        ])
+
+        footer.spacing = 10
+        footer.distribution = .fillEqually
+        footer.addArrangedSubview(inspectorButton("Preview selected") { editor.view.previewSelected() })
+        footer.addArrangedSubview(inspectorButton("Delete control") { editor.removeControl() })
+        addSubview(footer)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let compact = bounds.width < 475 || bounds.height < 310
+        let headerHeight: CGFloat = 52
+        let footerHeight: CGFloat = 54
+        let sidebarWidth: CGFloat = compact ? 0 : 156
+        let bodyTop = headerHeight + (compact ? 49 : 0)
+        header.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
+        let doneWidth = min(bounds.width / 2, max(74, done.intrinsicContentSize.width))
+        done.frame = CGRect(x: max(0, bounds.width - doneWidth - 14), y: 9, width: doneWidth, height: 34)
+        title.frame = CGRect(x: 16, y: 0, width: max(0, done.frame.minX - 26), height: headerHeight)
+        sidebar.isHidden = compact
+        compactNavigation.isHidden = !compact
+        divider.isHidden = compact
+        let rowCount = sidebar.arrangedSubviews.count
+        sidebar.frame = CGRect(x: 10, y: headerHeight + 12, width: max(0, sidebarWidth - 20),
+                               height: CGFloat(rowCount) * categoryRowHeight + CGFloat(max(0, rowCount - 1)) * sidebar.spacing)
+        divider.frame = CGRect(x: sidebarWidth, y: headerHeight, width: 1,
+                               height: max(0, bounds.height - headerHeight - footerHeight))
+        compactNavigation.frame = CGRect(x: 16, y: headerHeight + 8, width: max(0, bounds.width - 32), height: 36)
+        scroll.frame = CGRect(x: sidebarWidth, y: bodyTop, width: max(0, bounds.width - sidebarWidth),
+                              height: max(0, bounds.height - bodyTop - footerHeight))
+        footer.frame = CGRect(x: sidebarWidth + 16, y: max(bodyTop, bounds.height - footerHeight + 7),
+                              width: max(0, bounds.width - sidebarWidth - 44), height: 36)
+    }
+
     func close() {
         editor.view.endEditing(true)
         let wasPicking = pickMacroPoint != nil
         pickMacroPoint = nil
         if wasPicking { editor.view.refreshChrome() }
+        displayedControl = nil
         isPresented = false
         isHidden = true
     }
-    private let scroll = UIScrollView()
-    private let stack = UIStackView()
-    private var expandedMacroStep: Int? = 0
-    var pickMacroPoint: ((CGPoint) -> Void)?
-    init() {
-        super.init(frame: .zero)
-        EditorStyle.configurePanel(self)
-        scroll.indicatorStyle = .white
-        scroll.verticalScrollIndicatorInsets.right = 2
-        scroll.keyboardDismissMode = .interactive
-        addSubview(scroll)
-        scroll.addSubview(stack)
-        stack.axis = .vertical
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -24)])
+
+    private func categories(for control: ControlElement) -> [Category] {
+        if let gesture = control as? GestureElementModel {
+            return gesture.data.kind == .tapChain ? [.blocks, .playback] : [.position, .behavior, .gesture]
+        }
+        if control is JoystickModel { return [.position, .response, .movement] }
+        if control is MouseAreaModel { return [.position, .activation, .response, .movement] }
+        if control is ButtonModel { return [.position, .behavior] }
+        return [.position]
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        scroll.frame = bounds
+
+    private func chooseCategory(_ next: Category) {
+        guard category != next else { return }
+        endEditing(true)
+        category = next
+        scroll.setContentOffset(.zero, animated: false)
+        refresh()
     }
+
+    private func updateNavigation(_ categories: [Category]) {
+        sidebar.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for item in categories {
+            let button = inspectorButton(item.rawValue) { [weak self] in self?.chooseCategory(item) }
+            button.configuration?.contentInsets.top = 6
+            button.configuration?.contentInsets.bottom = 6
+            button.configuration?.titleAlignment = .leading
+            button.contentHorizontalAlignment = .leading
+            button.isSelected = item == category
+            button.accessibilityTraits = item == category ? [.button, .selected] : .button
+            sidebar.addArrangedSubview(button)
+        }
+        compactNavigation.setTitle(editorText(category.rawValue) + "  ▾", for: .normal)
+        compactNavigation.menu = UIMenu(children: categories.map { item in
+            UIAction(title: editorText(item.rawValue), state: item == category ? .on : .off) { [weak self] _ in
+                self?.chooseCategory(item)
+            }
+        })
+        setNeedsLayout()
+    }
+
     func refresh() {
         if editor.view?.isEditingText == true || pickMacroPoint != nil { return }
-        stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
         guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
-        let title = UILabel()
-        let isMacro = (selected as? GestureElementModel)?.data.kind == .tapChain
-        title.text = editorText(isMacro ? "Macro editor" : "Control settings")
-        title.font = .systemFont(ofSize: 12, weight: .bold)
-        title.textColor = EditorStyle.text
-        title.isUserInteractionEnabled = true
-        title.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(movePanel(_:))))
-        stack.addArrangedSubview(title)
-        action("Done") { [weak self] in self?.close() }
-        addLabel("Click a control, then press its binding key. Arrow keys nudge 1 physical pixel.")
-        if let macro = selected as? GestureElementModel, isMacro {
-            macroFields(macro)
-            action("Preview selected") { editor.view.previewSelected() }
-            action("Delete control") { editor.removeControl() }
-            return
+        let available = categories(for: selected)
+        if displayedControl !== selected {
+            displayedControl = selected
+            category = available[0]
+            expandedMacroStep = nil
+            scroll.setContentOffset(.zero, animated: false)
         }
+        title.text = available.contains(.blocks) ? editorText("Macro editor") : editorText("Control settings")
+        updateNavigation(available)
+        expandedStepHeader = nil
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        switch category {
+        case .position:
+            positionFields(selected)
+        case .behavior:
+            behaviorFields(selected)
+        case .response:
+            responseFields(selected)
+        case .movement:
+            if let joystick = selected as? JoystickModel { joystickFields(joystick) }
+            if let mouse = selected as? MouseAreaModel { mouseMovementFields(mouse) }
+        case .activation:
+            if let mouse = selected as? MouseAreaModel { mouseActivationFields(mouse) }
+        case .gesture:
+            if let gesture = selected as? GestureElementModel { gestureFields(gesture) }
+        case .playback:
+            if let macro = selected as? GestureElementModel { macroPlaybackFields(macro) }
+        case .blocks:
+            if let macro = selected as? GestureElementModel { macroFields(macro) }
+        }
+    }
+
+    private func positionFields(_ selected: ControlElement) {
+        addLabel("Click a control, then press its binding key. Arrow keys nudge 1 physical pixel.")
         let transform = selected.editableTransform
         number("X ratio", value: transform.xCoord, limits: 0...1) { value in
             var transform = selected.editableTransform
@@ -75,17 +216,21 @@ final class EditorInspector: UIView {
             transform.size = value
             selected.editableTransform = transform
         }
+    }
+
+    private func behaviorFields(_ selected: ControlElement) {
         let options = selected.editableOptions
-        let isMacroSequence = (selected as? GestureElementModel)?.data.kind == .tapChain
         if options.layerSwitcher {
             addLabel("Layer switcher: no game touch. Toggle switches context; Hold returns on release.")
             let targets = keymap.currentKeymap.layers
             if !targets.isEmpty {
-                segment(targets.map { $0.name }, selected: targets.firstIndex { $0.id == options.layerTargetID } ?? 0) { index in
+                macroMenu(editorText("Target layer"), selected: macroLayerName(options.layerTargetID),
+                          choices: targets.map(\.name)) { [weak self] index in
                     var updated = selected.editableOptions
                     updated.layerTargetID = targets[index].id
                     selected.editableOptions = updated
                     editor.view.chrome.refreshConflicts()
+                    self?.refresh()
                 }
             }
             let modes: [TriggerMode] = [.toggle, .hold]
@@ -95,115 +240,120 @@ final class EditorInspector: UIView {
                 selected.editableOptions = updated
             }
         }
-        if !options.layerSwitcher && !isMacroSequence && (selected is ButtonModel || selected is GestureElementModel) {
+        if !options.layerSwitcher && (selected is ButtonModel || selected is GestureElementModel) {
             let triggers: [TriggerMode] = selected is GestureElementModel ? [.tap, .hold, .toggle, .macro] : [.tap, .hold, .toggle]
             let names = triggers.map { $0.rawValue.capitalized }
+            addLabel("Trigger mode")
             segment(names, selected: triggers.firstIndex(of: options.triggerMode) ?? 1) { index in
                 var updated = selected.editableOptions
                 updated.triggerMode = triggers[index]
                 selected.editableOptions = updated
             }
         }
-        if selected is JoystickModel || selected is MouseAreaModel {
-            let graph = EditorResponseCurveView()
-            graph.control = selected
-            graph.heightAnchor.constraint(equalToConstant: 90).isActive = true
-            stack.addArrangedSubview(graph)
-            segment(["Linear", "Exponential"], selected: options.responseCurve == .linear ? 0 : 1) { index in
-                var updated = selected.editableOptions
-                updated.responseCurve = index == 0 ? .linear : .exponential
-                selected.editableOptions = updated
-                graph.setNeedsDisplay()
-            }
-            number("Exponent", value: options.responseExponent, limits: 1...6) {
-                var updated = selected.editableOptions
-                updated.responseExponent = $0
-                selected.editableOptions = updated
-                graph.setNeedsDisplay()
-            }
-            number("Deadzone", value: options.deadzone, limits: 0...0.95) {
-                var updated = selected.editableOptions
-                updated.deadzone = $0
-                selected.editableOptions = updated
-                graph.setNeedsDisplay()
-            }
-        }
-        if let joystick = selected as? JoystickModel {
-            let isAnalog = JoystickModel.isAnalog(joystick.data)
-            number(isAnalog ? "Walk radius" : "Normal radius", value: options.walkRadius, limits: 0...1) {
-                var updated = selected.editableOptions
-                updated.walkRadius = $0
-                selected.editableOptions = updated
-            }
-            if isAnalog {
-                number("Sprint at", value: options.sprintThreshold, limits: 0.01...1) {
-                    var updated = selected.editableOptions
-                    updated.sprintThreshold = $0
-                    selected.editableOptions = updated
-                }
-            } else {
-                text("Radius modifier key", value: options.sprintKey) {
-                    var updated = selected.editableOptions
-                    updated.sprintKey = $0
-                    selected.editableOptions = updated
-                }
-                let legacyPercent = options.walkRadius > 0 ? 100 / options.walkRadius : 200
-                number("Held radius (% of normal)", value: options.joystickModifierPercent ?? min(200, legacyPercent),
-                       limits: 50...200, integer: true) {
-                    var updated = selected.editableOptions
-                    updated.joystickModifierPercent = $0
-                    selected.editableOptions = updated
-                }
-                addLabel("Hold the modifier to change tilt. Use 50% to reduce it or 200% to double it.")
-                if options.joystickModifierPercent == nil {
-                    addLabel("The modifier uses full tilt until you set a percentage.")
-                }
-            }
-        }
-        if let mouse = selected as? MouseAreaModel {
-            section("Activation", detail: mouse.data.activationKey.map { String(format: editorText("Hold %@ while moving the mouse to aim."), $0) } ?? "Mouse movement is always active in camera mode.")
-            action("Bind an activation key…") {
-                editor.view.endEditing(true)
-                editor.captureShortcut = "mouseActivation"
-                editor.view.refreshChrome()
-            }
-            action("Use mouse without an activation key") { [weak self] in
-                mouse.data.keyName = "Mouse"
-                mouse.data.activationKey = nil
-                mouse.button.setTitle(mouse.displayName, for: .normal)
-                self?.refresh()
-                editor.view.chrome.refreshConflicts()
-                editor.scheduleTestRefresh()
-            }
-            for (name, value, keyPath) in [("Sensitivity X", options.sensitivityX, \InputOptions.sensitivityX),
-                                            ("Sensitivity Y", options.sensitivityY, \InputOptions.sensitivityY)] {
-                number(name, value: value, limits: 0.01...20) {
-                    var updated = selected.editableOptions
-                    updated[keyPath: keyPath] = $0
-                    selected.editableOptions = updated
-                }
-            }
-            number("Acceleration", value: options.acceleration, limits: 0...4) {
-                var updated = selected.editableOptions
-                updated.acceleration = $0
-                selected.editableOptions = updated
-            }
-            number("Recenter edge", value: options.recenterMargin, limits: 0.01...0.25) {
-                var updated = selected.editableOptions
-                updated.recenterMargin = $0
-                selected.editableOptions = updated
-            }
-        }
-        if let gesture = selected as? GestureElementModel { gestureFields(gesture) }
-        action("Preview selected") { editor.view.previewSelected() }
-        action("Delete control") { editor.removeControl() }
     }
-    private func gestureFields(_ model: GestureElementModel) {
-        if model.data.kind == .tapChain {
-            macroFields(model)
-            return
+
+    private func responseFields(_ selected: ControlElement) {
+        let options = selected.editableOptions
+        let graph = EditorResponseCurveView()
+        graph.control = selected
+        graph.heightAnchor.constraint(equalToConstant: 90).isActive = true
+        stack.addArrangedSubview(graph)
+        segment(["Linear", "Exponential"], selected: options.responseCurve == .linear ? 0 : 1) { index in
+            var updated = selected.editableOptions
+            updated.responseCurve = index == 0 ? .linear : .exponential
+            selected.editableOptions = updated
+            graph.setNeedsDisplay()
         }
-        section("Gesture", detail: "Coordinates use the usable screen area. Preview shows the gesture without touching the game.")
+        number("Exponent", value: options.responseExponent, limits: 1...6) {
+            var updated = selected.editableOptions
+            updated.responseExponent = $0
+            selected.editableOptions = updated
+            graph.setNeedsDisplay()
+        }
+        number("Deadzone", value: options.deadzone, limits: 0...0.95) {
+            var updated = selected.editableOptions
+            updated.deadzone = $0
+            selected.editableOptions = updated
+            graph.setNeedsDisplay()
+        }
+    }
+
+    private func joystickFields(_ joystick: JoystickModel) {
+        let options = joystick.editableOptions
+        let isAnalog = JoystickModel.isAnalog(joystick.data)
+        number(isAnalog ? "Walk radius" : "Normal radius", value: options.walkRadius, limits: 0...1) {
+            var updated = joystick.editableOptions
+            updated.walkRadius = $0
+            joystick.editableOptions = updated
+        }
+        if isAnalog {
+            number("Sprint at", value: options.sprintThreshold, limits: 0.01...1) {
+                var updated = joystick.editableOptions
+                updated.sprintThreshold = $0
+                joystick.editableOptions = updated
+            }
+        } else {
+            text("Radius modifier key", value: options.sprintKey) {
+                var updated = joystick.editableOptions
+                updated.sprintKey = $0
+                joystick.editableOptions = updated
+            }
+            let legacyPercent = options.walkRadius > 0 ? 100 / options.walkRadius : 200
+            number("Held radius (% of normal)", value: options.joystickModifierPercent ?? min(200, legacyPercent),
+                   limits: 50...200, integer: true) {
+                var updated = joystick.editableOptions
+                updated.joystickModifierPercent = $0
+                joystick.editableOptions = updated
+            }
+            addLabel("Hold the modifier to change tilt. Use 50% to reduce it or 200% to double it.")
+            if options.joystickModifierPercent == nil {
+                addLabel("The modifier uses full tilt until you set a percentage.")
+            }
+        }
+    }
+
+    private func mouseActivationFields(_ mouse: MouseAreaModel) {
+        addLabel(mouse.data.activationKey.map { String(format: editorText("Hold %@ while moving the mouse to aim."), $0) }
+                 ?? "Mouse movement is always active in camera mode.")
+        action("Bind an activation key…") {
+            editor.view.endEditing(true)
+            editor.captureShortcut = "mouseActivation"
+            editor.view.refreshChrome()
+        }
+        action("Use mouse without an activation key") { [weak self] in
+            mouse.data.keyName = "Mouse"
+            mouse.data.activationKey = nil
+            mouse.button.setTitle(mouse.displayName, for: .normal)
+            self?.refresh()
+            editor.view.chrome.refreshConflicts()
+            editor.scheduleTestRefresh()
+        }
+    }
+
+    private func mouseMovementFields(_ mouse: MouseAreaModel) {
+        let options = mouse.editableOptions
+        for (name, value, keyPath) in [("Sensitivity X", options.sensitivityX, \InputOptions.sensitivityX),
+                                        ("Sensitivity Y", options.sensitivityY, \InputOptions.sensitivityY)] {
+            number(name, value: value, limits: 0.01...20) {
+                var updated = mouse.editableOptions
+                updated[keyPath: keyPath] = $0
+                mouse.editableOptions = updated
+            }
+        }
+        number("Acceleration", value: options.acceleration, limits: 0...4) {
+            var updated = mouse.editableOptions
+            updated.acceleration = $0
+            mouse.editableOptions = updated
+        }
+        number("Recenter edge", value: options.recenterMargin, limits: 0.01...0.25) {
+            var updated = mouse.editableOptions
+            updated.recenterMargin = $0
+            mouse.editableOptions = updated
+        }
+    }
+
+    private func gestureFields(_ model: GestureElementModel) {
+        addLabel("Coordinates use the usable screen area. Preview shows the gesture without touching the game.")
         number("Duration (ms)", value: CGFloat(model.data.durationMS), limits: 16...60000, integer: true) {
             model.data.durationMS = Int($0.rounded())
         }
@@ -230,9 +380,7 @@ final class EditorInspector: UIView {
         }
     }
 
-    private func macroFields(_ model: GestureElementModel) {
-        let steps = model.data.resolvedMacroSteps
-        section("Macro sequence", detail: "Steps run from top to bottom. A condition checks the layer that was active when you pressed the binding.")
+    private func macroPlaybackFields(_ model: GestureElementModel) {
         if keymap.activeLayerID == nil {
             segment(["Default layer only", "All layers"], selected: model.data.availableInAllLayers == true ? 1 : 0) { [weak self] index in
                 model.data.availableInAllLayers = index == 1
@@ -241,6 +389,7 @@ final class EditorInspector: UIView {
             }
         }
         let modes: [TriggerMode] = [.macro, .hold, .toggle]
+        addLabel("Trigger mode")
         let selectedMode = model.data.resolvedOptions.triggerMode
         segment(["Run once", "Hold key", "Toggle"], selected: modes.firstIndex(of: selectedMode) ?? 0) { [weak self] index in
             var options = model.data.resolvedOptions
@@ -250,6 +399,7 @@ final class EditorInspector: UIView {
             self?.macroChanged(model, rebuild: true)
         }
         addLabel("Run once completes the sequence. Hold cancels on key release. Toggle stops when you press the key again.")
+        addLabel("Repeat mode")
         segment(["Counted repeats", "Continuous"], selected: model.data.loops ? 1 : 0) { [weak self] index in
             model.data.loops = index == 1
             if model.data.loops {
@@ -266,9 +416,14 @@ final class EditorInspector: UIView {
                 model.data.repeatCount = Int($0.rounded())
             }
         }
+    }
+
+    private func macroFields(_ model: GestureElementModel) {
+        let steps = model.data.resolvedMacroSteps
+        addLabel("Steps run from top to bottom. A condition checks the layer that was active when you pressed the binding.")
         let examples = UIButton(type: .system)
         examples.setTitle(editorText("Start from an example…"), for: .normal)
-        EditorStyle.styleButton(examples, prominent: true)
+        styleInspectorButton(examples, prominent: true)
         examples.showsMenuAsPrimaryAction = true
         var examplesList: [UIMenuElement] = ["Double tap", "Tap → wait → swipe", "Pinch out → wait → pinch in"].map { name in
             UIAction(title: editorText(name)) { [weak self] _ in self?.loadMacroExample(name, model: model) }
@@ -284,10 +439,17 @@ final class EditorInspector: UIView {
         for (index, step) in steps.enumerated() {
             let header = UIButton(type: .system)
             let title = String(format: editorText("%d. %@"), Int32(index + 1), macroStepTitle(step.kind))
-            header.setTitle(title + "  ·  " + macroConditionTitle(step.condition), for: .normal)
-            header.titleLabel?.lineBreakMode = .byTruncatingTail
-            header.contentHorizontalAlignment = .leading
-            EditorStyle.styleButton(header, prominent: expandedMacroStep == index)
+            header.setTitle(title, for: .normal)
+            styleInspectorButton(header, prominent: expandedMacroStep == index)
+            header.contentHorizontalAlignment = .fill
+            if var configuration = header.configuration {
+                configuration.subtitle = macroConditionTitle(step.condition)
+                configuration.titleAlignment = .leading
+                configuration.image = UIImage(systemName: expandedMacroStep == index ? "chevron.up" : "chevron.down")
+                configuration.imagePlacement = .trailing
+                configuration.imagePadding = 12
+                header.configuration = configuration
+            }
             header.addAction(UIAction { [weak self] _ in
                 guard let self = self else { return }
                 self.expandedMacroStep = self.expandedMacroStep == index ? nil : index
@@ -295,6 +457,47 @@ final class EditorInspector: UIView {
             }, for: .touchUpInside)
             stack.addArrangedSubview(header)
             guard expandedMacroStep == index else { continue }
+            expandedStepHeader = header
+            let operations = UIStackView()
+            operations.spacing = 6
+            operations.distribution = .fillEqually
+            let changes: [(String, Int)] = [("↑", -1), ("↓", 1), ("Copy", 0), ("Delete", 2)]
+            for (title, operation) in changes {
+                let button = UIButton(type: .system)
+                button.setTitle(editorText(title), for: .normal)
+                styleInspectorButton(button)
+                switch operation {
+                case -1: button.isEnabled = index > 0
+                case 1: button.isEnabled = index + 1 < steps.count
+                case 0: button.isEnabled = steps.count < 128
+                default: button.isEnabled = steps.count > 1
+                }
+                button.accessibilityLabel = editorText(
+                    operation == -1 ? "Move step up" : operation == 1 ? "Move step down" : title + " step")
+                button.addAction(UIAction { [weak self] _ in
+                    var sequence = model.data.resolvedMacroSteps
+                    guard sequence.indices.contains(index) else { return }
+                    switch operation {
+                    case -1, 1:
+                        let target = index + operation
+                        guard sequence.indices.contains(target) else { return }
+                        sequence.swapAt(index, target)
+                        self?.expandedMacroStep = target
+                    case 0:
+                        guard sequence.count < 128 else { return }
+                        sequence.insert(sequence[index], at: index + 1)
+                        self?.expandedMacroStep = index + 1
+                    default:
+                        sequence.remove(at: index)
+                        self?.expandedMacroStep = sequence.isEmpty ? nil : min(index, sequence.count - 1)
+                    }
+                    model.data.macroSteps = sequence
+                    if sequence.isEmpty { model.data.tapSteps = [] }
+                    self?.macroChanged(model, rebuild: true)
+                }, for: .touchUpInside)
+                operations.addArrangedSubview(button)
+            }
+            stack.addArrangedSubview(operations)
             macroMenu(editorText("Action"), selected: macroStepTitle(step.kind),
                       choices: MacroStepKind.allCases.map(macroStepTitle)) { [weak self] choice in
                 self?.updateMacroStep(model, index: index) { value in
@@ -347,49 +550,10 @@ final class EditorInspector: UIView {
                     self?.updateMacroStep(model, index: index) { $0.easing = easings[choice] }
                 }
             }
-            let operations = UIStackView()
-            operations.spacing = 6
-            operations.distribution = .fillEqually
-            let changes: [(String, Int)] = [("↑", -1), ("↓", 1), ("Copy", 0), ("Delete", 2)]
-            for (title, operation) in changes {
-                let button = UIButton(type: .system)
-                button.setTitle(editorText(title), for: .normal)
-                EditorStyle.styleButton(button)
-                switch operation {
-                case -1: button.isEnabled = index > 0
-                case 1: button.isEnabled = index + 1 < steps.count
-                case 0: button.isEnabled = steps.count < 128
-                default: button.isEnabled = steps.count > 1
-                }
-                button.accessibilityLabel = operation == -1 ? "Move step up" : operation == 1 ? "Move step down" : title + " step"
-                button.addAction(UIAction { [weak self] _ in
-                    var sequence = model.data.resolvedMacroSteps
-                    guard sequence.indices.contains(index) else { return }
-                    switch operation {
-                    case -1, 1:
-                        let target = index + operation
-                        guard sequence.indices.contains(target) else { return }
-                        sequence.swapAt(index, target)
-                        self?.expandedMacroStep = target
-                    case 0:
-                        guard sequence.count < 128 else { return }
-                        sequence.insert(sequence[index], at: index + 1)
-                        self?.expandedMacroStep = index + 1
-                    default:
-                        sequence.remove(at: index)
-                        self?.expandedMacroStep = sequence.isEmpty ? nil : min(index, sequence.count - 1)
-                    }
-                    model.data.macroSteps = sequence
-                    if sequence.isEmpty { model.data.tapSteps = [] }
-                    self?.macroChanged(model, rebuild: true)
-                }, for: .touchUpInside)
-                operations.addArrangedSubview(button)
-            }
-            stack.addArrangedSubview(operations)
         }
         let add = UIButton(type: .system)
         add.setTitle(editorText("+ Add a step"), for: .normal)
-        EditorStyle.styleButton(add, prominent: true)
+        styleInspectorButton(add, prominent: true)
         add.showsMenuAsPrimaryAction = true
         add.menu = UIMenu(children: MacroStepKind.allCases.map { kind in
             UIAction(title: macroStepTitle(kind)) { [weak self] _ in
@@ -405,6 +569,10 @@ final class EditorInspector: UIView {
                 model.data.macroSteps = sequence
                 self?.expandedMacroStep = sequence.count - 1
                 self?.macroChanged(model, rebuild: true)
+                if let self = self, let header = self.expandedStepHeader {
+                    self.scroll.layoutIfNeeded()
+                    self.scroll.scrollRectToVisible(header.convert(header.bounds, to: self.scroll), animated: true)
+                }
             }
         })
         stack.addArrangedSubview(add)
@@ -470,7 +638,7 @@ final class EditorInspector: UIView {
     private func macroMenu(_ label: String, selected: String, choices: [String], onSelect: @escaping (Int) -> Void) {
         let control = UIButton(type: .system)
         control.setTitle(String(format: editorText("%@: %@"), label, selected), for: .normal)
-        EditorStyle.styleButton(control)
+        styleInspectorButton(control)
         control.showsMenuAsPrimaryAction = true
         control.menu = UIMenu(children: choices.enumerated().map { index, title in
             UIAction(title: title, state: title == selected ? .on : .off) { _ in onSelect(index) }
@@ -555,16 +723,6 @@ final class EditorInspector: UIView {
         macroChanged(model, rebuild: true)
     }
 
-    private func section(_ title: String, detail: String) {
-        let label = UILabel()
-        label.attributedText = NSAttributedString(string: editorText(title).uppercased(), attributes: [
-            .font: UIFont.systemFont(ofSize: 11, weight: .bold),
-            .foregroundColor: EditorStyle.accent, .kern: 1.2
-        ])
-        stack.addArrangedSubview(label)
-        addLabel(detail)
-    }
-
     private func pointFields(_ name: String, point: NormalizedPoint, changed: @escaping (NormalizedPoint) -> Void) {
         var current = point
         number(name + " X", value: point.x, limits: 0...1) { current.x = $0; changed(current) }
@@ -573,7 +731,7 @@ final class EditorInspector: UIView {
     private func addLabel(_ text: String) {
         let label = UILabel()
         label.text = editorText(text)
-        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.font = .systemFont(ofSize: 13)
         label.textColor = EditorStyle.mutedText
         label.numberOfLines = 0
         stack.addArrangedSubview(label)
@@ -582,7 +740,7 @@ final class EditorInspector: UIView {
                         changed: @escaping (CGFloat) -> Void) {
         addLabel(title)
         let row = UIStackView()
-        row.spacing = 8
+        row.spacing = 12
         row.alignment = .center
         let slider = UISlider()
         slider.minimumTrackTintColor = EditorStyle.accent
@@ -598,8 +756,10 @@ final class EditorInspector: UIView {
         field.textColor = EditorStyle.text
         field.tintColor = EditorStyle.accent
         field.keyboardType = .decimalPad
-        field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        field.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        field.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
+        field.widthAnchor.constraint(equalToConstant: 86).isActive = true
+        field.heightAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+        field.accessibilityLabel = editorText(title)
         slider.addAction(UIAction { [weak slider, weak field] _ in
             guard let slider = slider, let field = field else { return }
             let next = integer ? CGFloat(slider.value.rounded()) : CGFloat(slider.value)
@@ -622,6 +782,7 @@ final class EditorInspector: UIView {
         }, for: .editingChanged)
         row.addArrangedSubview(slider)
         row.addArrangedSubview(field)
+        if let label = stack.arrangedSubviews.last { stack.setCustomSpacing(6, after: label) }
         stack.addArrangedSubview(row)
     }
     private func text(_ title: String, value: String, changed: @escaping (String) -> Void) {
@@ -632,16 +793,21 @@ final class EditorInspector: UIView {
         field.backgroundColor = UIColor.white.withAlphaComponent(0.065)
         field.textColor = EditorStyle.text
         field.tintColor = EditorStyle.accent
+        field.font = .systemFont(ofSize: 14)
+        field.heightAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+        field.accessibilityLabel = editorText(title)
         field.addAction(UIAction { [weak field] _ in changed(field?.text ?? value) }, for: .editingChanged)
+        if let label = stack.arrangedSubviews.last { stack.setCustomSpacing(6, after: label) }
         stack.addArrangedSubview(field)
     }
     private func segment(_ names: [String], selected: Int, changed: @escaping (Int) -> Void) {
         let control = UISegmentedControl(items: names.map(editorText))
+        control.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
         control.selectedSegmentIndex = selected
         control.selectedSegmentTintColor = EditorStyle.accent.withAlphaComponent(0.25)
         control.backgroundColor = UIColor.white.withAlphaComponent(0.04)
         control.setTitleTextAttributes([.foregroundColor: EditorStyle.mutedText,
-                                       .font: UIFont.systemFont(ofSize: 10, weight: .semibold)], for: .normal)
+                                       .font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
         control.setTitleTextAttributes([.foregroundColor: EditorStyle.text], for: .selected)
         control.addAction(UIAction { [weak control] _ in
             guard let control = control, control.selectedSegmentIndex >= 0 else { return }
@@ -652,12 +818,26 @@ final class EditorInspector: UIView {
         }, for: .valueChanged)
         stack.addArrangedSubview(control)
     }
-    private func action(_ title: String, handler: @escaping () -> Void) {
+    private func styleInspectorButton(_ button: UIButton, prominent: Bool = false) {
+        EditorStyle.styleButton(button, prominent: prominent)
+        button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var attributes = incoming
+            attributes.font = .systemFont(ofSize: 13, weight: .medium)
+            return attributes
+        }
+    }
+
+    private func inspectorButton(_ title: String, handler: @escaping () -> Void) -> UIButton {
         let control = UIButton(type: .system)
         control.setTitle(editorText(title), for: .normal)
-        EditorStyle.styleButton(control)
+        styleInspectorButton(control)
         control.addAction(UIAction { _ in handler() }, for: .touchUpInside)
-        stack.addArrangedSubview(control)
+        return control
+    }
+
+    private func action(_ title: String, handler: @escaping () -> Void) {
+        stack.addArrangedSubview(inspectorButton(title, handler: handler))
     }
     @objc private func movePanel(_ sender: UIPanGestureRecognizer) {
         guard let host = superview else { return }

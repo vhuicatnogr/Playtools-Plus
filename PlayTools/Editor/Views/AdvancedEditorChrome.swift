@@ -65,6 +65,7 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
     private weak var testButton: UIButton?
     private weak var cursorShortcutButton: UIButton?
     private weak var layerShortcutButton: UIButton?
+    private weak var deleteLayerButton: UIButton?
     private weak var undoButton: UIButton?
     private weak var redoButton: UIButton?
     private let layerModeButton = UIButton(type: .system)
@@ -177,6 +178,9 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
         second.addArrangedSubview(layers)
         second.addArrangedSubview(button("+ Layer") { [weak self] in self?.askName("New layer") { editor.saveButtons(); keymap.addLayer(name: $0); editor.reloadControls() } })
         second.addArrangedSubview(button("Duplicate layer") { [weak self] in self?.askName("Duplicate layer") { editor.saveButtons(); keymap.duplicateLayer(name: $0); editor.reloadControls() } })
+        let deleteLayer = button("Delete layer") { [weak self] in self?.confirmLayerDeletion() }
+        deleteLayerButton = deleteLayer
+        second.addArrangedSubview(deleteLayer)
         let layerShortcut = button("Layer hotkey") { [weak self] in self?.capture("layer") }
         layerShortcutButton = layerShortcut
         second.addArrangedSubview(layerShortcut)
@@ -349,6 +353,7 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
 
     private func refreshLayerSettings(_ layer: InputLayer?) {
         layerShortcutButton?.isEnabled = layer != nil
+        deleteLayerButton?.isEnabled = layer != nil
         layerModeButton.isEnabled = layer != nil
         layerCursorButton.isEnabled = layer != nil
         let mode = layer?.holdModifier == true ? "Hold" : "Toggle"
@@ -376,6 +381,25 @@ final class AdvancedEditorChrome: UIView, UIDocumentPickerDelegate, UIDragIntera
                 self?.refresh()
             }
         })
+    }
+
+    private func confirmLayerDeletion() {
+        let map = keymap.currentKeymap
+        guard let layer = map.layers.first(where: { $0.id == map.activeLayerID }) else { return }
+        let title = String(format: editorText("Delete layer %@?"), layer.name)
+        let message = editorText("This removes the layer, its controls, and any layer switchers or macros that reference it.")
+        let dialog = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        dialog.addAction(UIAlertAction(title: editorText("Cancel"), style: .cancel))
+        dialog.addAction(UIAlertAction(title: editorText("Delete layer"), style: .destructive) { [weak self] _ in
+            editor.saveButtons()
+            do {
+                try keymap.deleteLayer(id: layer.id)
+                editor.reloadControls()
+            } catch {
+                self?.alert(error.localizedDescription)
+            }
+        })
+        parentViewController?.present(dialog, animated: true)
     }
 
     private func showAbout() {

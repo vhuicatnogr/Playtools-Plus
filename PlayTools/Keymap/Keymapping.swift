@@ -241,6 +241,18 @@ final class Keymapping {
             changed()
         }
     }
+    func deleteLayer(id: String) throws {
+        try locked {
+            var map = cachedMap
+            guard map.deleteLayer(id: id) else { return }
+            try persist(map, at: configuration.keymapOrder[keymapIdx])
+            cachedMap = map
+            heldLayers.removeAll()
+            pressedShortcuts.removeAll()
+            changed()
+        }
+    }
+
     func updateLayerShortcut(id: String?, hotkey: Int?, hold: Bool) {
         locked {
             var map = cachedMap
@@ -404,6 +416,30 @@ struct KeymappingData: Codable {
 }
 
 extension KeymappingData {
+    mutating func deleteLayer(id: String) -> Bool {
+        guard let index = layers.firstIndex(where: { $0.id == id }) else { return false }
+        layers.remove(at: index)
+        if activeLayerID == id { activeLayerID = nil }
+
+        func targetsDeletedLayer(_ button: Button) -> Bool {
+            button.options?.layerSwitcher == true && button.options?.layerTargetID == id
+        }
+        func referencesDeletedLayer(_ gesture: GestureMapping) -> Bool {
+            gesture.kind == .tapChain && gesture.macroSteps.contains { step in
+                step.condition?.layerID == id || (step.kind == .layer && step.targetLayerID == id)
+            }
+        }
+        buttonModels.removeAll(where: targetsDeletedLayer)
+        draggableButtonModels.removeAll(where: targetsDeletedLayer)
+        gestureModels.removeAll(where: referencesDeletedLayer)
+        for position in layers.indices {
+            layers[position].buttonModels.removeAll(where: targetsDeletedLayer)
+            layers[position].draggableButtonModels.removeAll(where: targetsDeletedLayer)
+            layers[position].gestureModels.removeAll(where: referencesDeletedLayer)
+        }
+        return true
+    }
+
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(buttonModels, forKey: .buttonModels)

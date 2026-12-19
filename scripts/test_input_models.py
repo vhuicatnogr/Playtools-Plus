@@ -350,6 +350,24 @@ do {
     let customCursor = try decode(KeymappingData.self, ["cursorToggleKeyCode": 53, "cursorShortcutCustomized": true])
     let roundTrippedCursor = try JSONDecoder().decode(KeymappingData.self, from: JSONEncoder().encode(customCursor))
     try expect(roundTrippedCursor.cursorToggleKeyCode == 53, "explicit backtick shortcut survives a roundtrip")
+    var deletionProfile = KeymappingData(bundleIdentifier: "test.deletion")
+    let deleted = InputLayer(name: "Cursor")
+    var survivor = InputLayer(name: "Keep")
+    let transformForDeletion = KeyModelTransform(size: 0.1, xCoord: 0.5, yCoord: 0.5)
+    var dependent = GestureMapping(kind: .tapChain, transform: transformForDeletion)
+    dependent.macroSteps = [
+        MacroStep(kind: .layer, point: NormalizedPoint(x: 0.5, y: 0.5), targetLayerID: deleted.id)
+    ]
+    survivor.gestureModels = [dependent]
+    deletionProfile.gestureModels = [dependent, GestureMapping(kind: .swipe, transform: transformForDeletion)]
+    deletionProfile.layers = [deleted, survivor]
+    deletionProfile.activeLayerID = deleted.id
+    let didDelete = deletionProfile.deleteLayer(id: deleted.id)
+    try expect(didDelete && deletionProfile.activeLayerID == nil, "deleting active layer returns to Default")
+    try expect(deletionProfile.layers.map { $0.id } == [survivor.id] &&
+               deletionProfile.layers[0].gestureModels.isEmpty, "deletion removes cross-layer macro references")
+    try expect(deletionProfile.gestureModels.count == 1 && deletionProfile.gestureModels[0].kind == .swipe,
+               "deletion preserves unrelated mappings")
     let sparseLayer = try decode(InputLayer.self, ["name": "Menu"])
     try expect(sparseLayer.buttonModels.isEmpty && sparseLayer.gestureModels.isEmpty && !sparseLayer.holdModifier, "sparse layer decodes")
     try expect(sparseLayer.cursorMode == nil, "old layers inherit existing cursor behavior")
