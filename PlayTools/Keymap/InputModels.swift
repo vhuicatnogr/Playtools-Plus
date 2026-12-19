@@ -63,11 +63,17 @@ struct InputOptions: Codable {
     var walkRadius: CGFloat = 0.65
     var sprintThreshold: CGFloat = 0.9
     var sprintKey: String = "Lshft"
+    var joystickModifierPercent: CGFloat?
     var recenterMargin: CGFloat = 0.06
     var layerSwitcher = false
     var layerTargetID: String?
 
+    var keyboardModifiedRadius: CGFloat {
+        joystickModifierPercent.map { walkRadius * $0 / 100 } ?? 1
+    }
+
     enum CodingKeys: String, CodingKey {
+        case joystickModifierPercent
         case triggerMode, sensitivityX, sensitivityY, acceleration, deadzone
         case responseCurve, responseExponent, walkRadius, sprintThreshold, sprintKey, recenterMargin
         case layerSwitcher, layerTargetID, tapJitter
@@ -89,6 +95,7 @@ extension InputOptions {
         walkRadius = try values.decodeIfPresent(CGFloat.self, forKey: .walkRadius) ?? 0.65
         sprintThreshold = try values.decodeIfPresent(CGFloat.self, forKey: .sprintThreshold) ?? 0.9
         sprintKey = try values.decodeIfPresent(String.self, forKey: .sprintKey) ?? "Lshft"
+        joystickModifierPercent = try values.decodeIfPresent(CGFloat.self, forKey: .joystickModifierPercent)
         recenterMargin = try values.decodeIfPresent(CGFloat.self, forKey: .recenterMargin) ?? 0.06
         layerSwitcher = try values.decodeIfPresent(Bool.self, forKey: .layerSwitcher) ?? false
         layerTargetID = try values.decodeIfPresent(String.self, forKey: .layerTargetID)
@@ -97,6 +104,7 @@ extension InputOptions {
               (0.01...20).contains(sensitivityX), (0.01...20).contains(sensitivityY),
               (0...4).contains(acceleration), (0...0.95).contains(deadzone),
               (1...6).contains(responseExponent), (0...1).contains(walkRadius),
+              (joystickModifierPercent.map { (50...200).contains($0) } ?? true),
               (0.01...1).contains(sprintThreshold), (0.01...0.25).contains(recenterMargin) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Input options are outside supported limits"))

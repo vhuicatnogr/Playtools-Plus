@@ -193,6 +193,7 @@ class ContinuousJoystickAction: Action {
     private let jitter: JitterLevel
     var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
     var radius: CGFloat { data.transform.size.absoluteSize / 2 }
+    var jitterRadius: CGFloat { radius }
     init(data: Joystick, jitter: JitterLevel) {
         self.data = data
         self.jitter = jitter
@@ -254,7 +255,7 @@ class ContinuousJoystickAction: Action {
         guard id != nil else { return }
         targetPosition = point
         transitionOrigin = renderedPosition
-        waypoint = InputResponse.stickWaypoint(around: point, center: center, radius: radius,
+        waypoint = InputResponse.stickWaypoint(around: point, center: center, radius: jitterRadius,
                                                jitter: jitter, using: &random)
         transitionBend = CGFloat.random(in: -0.1...0.1, using: &random)
         transitionStarted = CACurrentMediaTime()
@@ -276,7 +277,7 @@ class ContinuousJoystickAction: Action {
         let now = CACurrentMediaTime()
         let progress = CGFloat((now - transitionStarted) / transitionDuration)
         let point = InputResponse.stickTransition(from: transitionOrigin, to: waypoint,
-            progress: progress, bend: transitionBend, center: center, radius: radius)
+            progress: progress, bend: transitionBend, center: center, radius: jitterRadius)
         let bounded = InputResponse.bounded(point)
         if bounded != renderedPosition {
             renderedPosition = bounded
@@ -285,7 +286,7 @@ class ContinuousJoystickAction: Action {
         guard id != nil else { return }
         if progress >= 1 {
             transitionOrigin = renderedPosition
-            waypoint = InputResponse.stickWaypoint(around: targetPosition, center: center, radius: radius,
+            waypoint = InputResponse.stickWaypoint(around: targetPosition, center: center, radius: jitterRadius,
                                                    jitter: jitter, using: &random)
             transitionBend = 0
             transitionStarted = now
@@ -313,7 +314,8 @@ class ContinuousJoystickAction: Action {
 }
 final class JoystickAction: ContinuousJoystickAction {
     private var keyPressed = [Bool](repeating: false, count: 4)
-    private var sprinting = false
+    private var modifierHeld = false
+    override var jitterRadius: CGFloat { radius * max(1, options.keyboardModifiedRadius) }
     override init(data: Joystick, jitter: JitterLevel) {
         super.init(data: data, jitter: jitter)
         let codes = [data.upKeyCode, data.downKeyCode, data.leftKeyCode, data.rightKeyCode]
@@ -328,7 +330,7 @@ final class JoystickAction: ContinuousJoystickAction {
                 for index in directionNames.indices where directionNames[index] == name {
                     self.keyPressed[index] = pressed
                 }
-                if name == self.options.sprintKey { self.sprinting = pressed }
+                if name == self.options.sprintKey { self.modifierHeld = pressed }
                 self.refresh()
             }
         }
@@ -337,13 +339,13 @@ final class JoystickAction: ContinuousJoystickAction {
         let x: CGFloat = (keyPressed[3] ? 1 : 0) - (keyPressed[2] ? 1 : 0)
         let y: CGFloat = (keyPressed[1] ? 1 : 0) - (keyPressed[0] ? 1 : 0)
         let value = InputResponse.vector(x: x, y: y, options: options)
-        let scale = sprinting ? CGFloat(1) : options.walkRadius
+        let scale = modifierHeld ? options.keyboardModifiedRadius : options.walkRadius
         super.update(CGPoint(x: center.x + value.dx * radius * scale,
                              y: center.y + value.dy * radius * scale))
     }
     override func invalidate() {
         keyPressed = [Bool](repeating: false, count: 4)
-        sprinting = false
+        modifierHeld = false
         super.invalidate()
     }
 }

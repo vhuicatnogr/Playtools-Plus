@@ -128,21 +128,36 @@ final class EditorInspector: UIView {
                 graph.setNeedsDisplay()
             }
         }
-        if selected is JoystickModel {
-            number("Walk radius", value: options.walkRadius, limits: 0...1) {
+        if let joystick = selected as? JoystickModel {
+            let isAnalog = JoystickModel.isAnalog(joystick.data)
+            number(isAnalog ? "Walk radius" : "Normal radius", value: options.walkRadius, limits: 0...1) {
                 var updated = selected.editableOptions
                 updated.walkRadius = $0
                 selected.editableOptions = updated
             }
-            number("Sprint at", value: options.sprintThreshold, limits: 0.01...1) {
-                var updated = selected.editableOptions
-                updated.sprintThreshold = $0
-                selected.editableOptions = updated
-            }
-            text("Sprint key", value: options.sprintKey) {
-                var updated = selected.editableOptions
-                updated.sprintKey = $0
-                selected.editableOptions = updated
+            if isAnalog {
+                number("Sprint at", value: options.sprintThreshold, limits: 0.01...1) {
+                    var updated = selected.editableOptions
+                    updated.sprintThreshold = $0
+                    selected.editableOptions = updated
+                }
+            } else {
+                text("Radius modifier key", value: options.sprintKey) {
+                    var updated = selected.editableOptions
+                    updated.sprintKey = $0
+                    selected.editableOptions = updated
+                }
+                let legacyPercent = options.walkRadius > 0 ? 100 / options.walkRadius : 200
+                number("Held radius (% of normal)", value: options.joystickModifierPercent ?? min(200, legacyPercent),
+                       limits: 50...200, integer: true) {
+                    var updated = selected.editableOptions
+                    updated.joystickModifierPercent = $0
+                    selected.editableOptions = updated
+                }
+                addLabel("Hold the modifier to change tilt. Use 50% to reduce it or 200% to double it.")
+                if options.joystickModifierPercent == nil {
+                    addLabel("The modifier uses full tilt until you set a percentage.")
+                }
             }
         }
         if let mouse = selected as? MouseAreaModel {

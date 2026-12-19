@@ -354,6 +354,18 @@ do {
     try expect(sparseLayer.buttonModels.isEmpty && sparseLayer.gestureModels.isEmpty && !sparseLayer.holdModifier, "sparse layer decodes")
     try expect(sparseLayer.cursorMode == nil, "old layers inherit existing cursor behavior")
     let sparseOptions = try decode(InputOptions.self, [:])
+    let halfTilt = try decode(InputOptions.self, ["walkRadius": 1.0, "joystickModifierPercent": 50])
+    let doubleTilt = try decode(InputOptions.self, ["walkRadius": 0.8, "joystickModifierPercent": 200])
+    let savedTilt = try JSONDecoder().decode(InputOptions.self, from: JSONEncoder().encode(doubleTilt))
+    try expect(sparseOptions.keyboardModifiedRadius == 1, "old keyboard profiles still use full tilt with modifier")
+    try expect(close(halfTilt.keyboardModifiedRadius, 0.5), "50 percent halves the normal tilt")
+    try expect(close(savedTilt.keyboardModifiedRadius, 1.6), "200 percent doubles tilt and survives saving")
+    do {
+        _ = try decode(InputOptions.self, ["joystickModifierPercent": 201])
+        throw NSError(domain: "PlayToolsTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "out-of-range modifier decoded"])
+    } catch is DecodingError {
+        try expect(true, "out-of-range joystick modifier is rejected")
+    }
     try expect(!sparseOptions.tapJitter, "old button options keep centered taps")
     let jitterOptions = try decode(InputOptions.self, ["tapJitter": true])
     let savedJitter = try JSONDecoder().decode(InputOptions.self, from: JSONEncoder().encode(jitterOptions))
