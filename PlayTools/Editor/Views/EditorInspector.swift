@@ -20,6 +20,9 @@ final class EditorInspector: UIView {
     private let title = UILabel()
     private let done = UIButton(type: .system)
     private let footer = UIStackView()
+    private lazy var bindLeftClick = inspectorButton("Bind LMB") { [weak self] in
+        self?.bindSelectedToLeftClick()
+    }
     private let divider = UIView()
     private let sidebar = UIStackView()
     private let categoryRowHeight: CGFloat = 34
@@ -79,6 +82,7 @@ final class EditorInspector: UIView {
 
         footer.spacing = 10
         footer.distribution = .fillEqually
+        footer.addArrangedSubview(bindLeftClick)
         footer.addArrangedSubview(inspectorButton("Preview selected") { editor.view.previewSelected() })
         footer.addArrangedSubview(inspectorButton("Delete control") { editor.removeControl() })
         addSubview(footer)
@@ -165,6 +169,7 @@ final class EditorInspector: UIView {
         if editor.view?.isEditingText == true || pickMacroPoint != nil { return }
         guard isPresented, let selected = editor.selectedEditingControl else { isHidden = true; return }
         isHidden = false
+        bindLeftClick.isHidden = selected is JoystickModel
         let available = categories(for: selected)
         if displayedControl !== selected {
             displayedControl = selected
@@ -196,6 +201,15 @@ final class EditorInspector: UIView {
         case .blocks:
             if let macro = selected as? GestureElementModel { macroFields(macro) }
         }
+    }
+
+    private func bindSelectedToLeftClick() {
+        guard let control = editor.selectedEditingControl, !(control is JoystickModel) else { return }
+        endEditing(true)
+        if editor.captureShortcut == "mouseActivation" { editor.captureShortcut = nil }
+        control.setKey(name: KeyCodeNames.leftMouseButton)
+        editor.view.refreshChrome()
+        editor.view.refreshSelection()
     }
 
     private func positionFields(_ selected: ControlElement) {

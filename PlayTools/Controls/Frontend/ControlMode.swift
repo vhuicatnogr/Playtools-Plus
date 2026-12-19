@@ -114,7 +114,12 @@ public class ControlMode: Equatable {
 
     private func setupMouseButtons() {
         AKInterface.shared!.setupMouseButton(left: true, right: false, { _, pressed in
-            self.mouseAdapter.handleLeftButton(pressed: pressed)
+            if (self == .cameraRotate || self == .arbitraryClick), InputRuntimeState.acceptsInput,
+               keymap.handleShortcut(key: KeyCodeNames.leftMouseButton, pressed: pressed, isRepeat: false) {
+                AdvancedInputRuntime.shared.applyLayerCursor()
+                return true
+            }
+            return self.mouseAdapter.handleLeftButton(pressed: pressed)
         })
 
         AKInterface.shared!.setupMouseButton(left: false, right: false, { id, pressed in
