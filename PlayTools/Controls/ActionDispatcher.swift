@@ -1,8 +1,11 @@
 import Foundation
 import UIKit
 
-public enum ActionDispatchPriority: Int {
-    case DRAGGABLE, DEFAULT, CAMERA
+public enum ActionDispatchPriority: Int, CaseIterable {
+    case DRAGGABLE = 0
+    case ACTIVATED_CAMERA = 3
+    case DEFAULT = 1
+    case CAMERA = 2
 }
 
 /// Mapping registration is locked; all actions execute exclusively on touchQueue.
@@ -67,9 +70,13 @@ public class ActionDispatcher {
         directionHandlers[priority.rawValue, default: [:]][key] = handler
     }
     static public func unregister(key: String) {
+        unregister(key: key, priority: .DRAGGABLE)
+    }
+
+    static func unregister(key: String, priority: ActionDispatchPriority) {
         handlerLock.lock()
         defer { handlerLock.unlock() }
-        directionHandlers[ActionDispatchPriority.DRAGGABLE.rawValue]?.removeValue(forKey: key)
+        directionHandlers[priority.rawValue]?.removeValue(forKey: key)
     }
 
     static public func invalidateActions() {
@@ -83,8 +90,8 @@ public class ActionDispatcher {
     static public func getDispatchPriority(key: String) -> ActionDispatchPriority? {
         handlerLock.lock()
         defer { handlerLock.unlock() }
-        for priority in 0..<3 where directionHandlers[priority]?[key] != nil {
-            return ActionDispatchPriority(rawValue: priority)
+        for priority in ActionDispatchPriority.allCases where directionHandlers[priority.rawValue]?[key] != nil {
+            return priority
         }
         return buttonHandlers[key] == nil ? nil : .DEFAULT
     }
@@ -105,16 +112,35 @@ public class ActionDispatcher {
         }
         return true
     }
+    static func endPointerAndMouseLookTouches() {
+        for action in actions {
+            if let camera = action as? CameraAction { camera.endTouches() }
+            if let pointer = action as? FakeMouseAction { pointer.invalidate() }
+        }
+    }
+
     static public func dispatch(key: String, valueX: CGFloat, valueY: CGFloat) -> Bool {
-        handlerLock.lock()
-        let handler = (0..<3).compactMap { directionHandlers[$0]?[key] }.first
-        handlerLock.unlock()
-        guard let handler = handler, InputRuntimeState.acceptsInput else { return false }
+        dispatchDirection(key: key, valueX: valueX, valueY: valueY, overridesOnly: false)
+    }
+
+    static func dispatchDirection(key: String, valueX: CGFloat, valueY: CGFloat, overridesOnly: Bool) -> Bool {
+        guard directionHandler(for: key, overridesOnly: overridesOnly) != nil,
+              InputRuntimeState.acceptsInput else { return false }
         let generation = InputRuntimeState.generation
         PlayInput.touchQueue.async {
             guard generation == InputRuntimeState.generation, InputRuntimeState.acceptsInput else { return }
-            handler(valueX, valueY)
+            directionHandler(for: key, overridesOnly: overridesOnly)?(valueX, valueY)
         }
         return true
+    }
+
+    private static func directionHandler(for key: String, overridesOnly: Bool) -> ((CGFloat, CGFloat) -> Void)? {
+        handlerLock.lock()
+        defer { handlerLock.unlock() }
+        for priority in ActionDispatchPriority.allCases {
+            if overridesOnly && priority != .DRAGGABLE && priority != .ACTIVATED_CAMERA { break }
+            if let handler = directionHandlers[priority.rawValue]?[key] { return handler }
+        }
+        return nil
     }
 }

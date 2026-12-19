@@ -162,6 +162,7 @@ final class DraggableButtonAction: ButtonAction {
 
     private func startDrag() {
         Self.activeDrag?.invalidate()
+        ActionDispatcher.endPointerAndMouseLookTouches()
         releasePoint = startingPoint()
         Toucher.touchcam(point: releasePoint, phase: .began, tid: &id,
                          actionName: "DraggableButton", keyName: keyName)
@@ -381,6 +382,7 @@ final class CameraAction: Action {
     private let swipeScale1 = SwipeAction(actionName: "Zoom1", keyName: "ScrollWheel")
     private let swipeScale2 = SwipeAction(actionName: "Zoom2", keyName: "ScrollWheel")
     private var center: CGPoint { CGPoint(x: data.transform.xCoord.absoluteX, y: data.transform.yCoord.absoluteY) }
+    private static weak var mouseOverride: CameraAction?
     private var activationPressed: Bool
     private var activationKeyDown = false
     init(data: MouseArea) {
@@ -389,9 +391,10 @@ final class CameraAction: Action {
         activationPressed = data.activationKey == nil
         swipeMove = SwipeAction(actionName: "Camera", keyName: data.keyName)
         swipeMove.recenterMargin = options.recenterMargin
-        ActionDispatcher.register(key: data.keyName, handler: moveUpdated, priority: .CAMERA)
         if let activationKey = data.activationKey {
             ActionDispatcher.register(key: activationKey, handler: activationUpdated)
+        } else {
+            ActionDispatcher.register(key: data.keyName, handler: moveUpdated, priority: .CAMERA)
         }
         ActionDispatcher.register(key: KeyCodeNames.scrollWheelScale, handler: scaleUpdated)
 
@@ -410,14 +413,35 @@ final class CameraAction: Action {
         } else {
             activationPressed = pressed
         }
-        if !activationPressed {
-            swipeMove.doLiftOff()
-            swipeScale1.doLiftOff()
-            swipeScale2.doLiftOff()
+        if activationPressed {
+            if let previous = Self.mouseOverride, previous !== self { previous.deactivate() }
+            ActionDispatcher.endPointerAndMouseLookTouches()
+            Self.mouseOverride = self
+            ActionDispatcher.register(key: data.keyName, handler: moveUpdated, priority: .ACTIVATED_CAMERA)
+        } else {
+            deactivate()
         }
     }
+
+    private func deactivate() {
+        activationPressed = false
+        if Self.mouseOverride === self {
+            Self.mouseOverride = nil
+            ActionDispatcher.unregister(key: data.keyName, priority: .ACTIVATED_CAMERA)
+        }
+        endTouches()
+    }
+
+    func endTouches() {
+        swipeMove.doLiftOff()
+        swipeScale1.doLiftOff()
+        swipeScale2.doLiftOff()
+    }
+
     private func scaleUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
-        guard activationPressed else { return }
+        guard activationPressed,
+              ActionDispatcher.getDispatchPriority(key: KeyCodeNames.mouseMove) != .DRAGGABLE,
+              Self.mouseOverride == nil || Self.mouseOverride === self else { return }
         let rect = screen.contentRect
         swipeScale1.move(from: { CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.3) },
                          deltaX: 0, deltaY: deltaY)
@@ -430,6 +454,10 @@ final class CameraAction: Action {
     }
     func invalidate() {
         activationKeyDown = false
+        if Self.mouseOverride === self {
+            Self.mouseOverride = nil
+            ActionDispatcher.unregister(key: data.keyName, priority: .ACTIVATED_CAMERA)
+        }
         activationPressed = data.activationKey == nil
         swipeMove.invalidate()
         swipeScale1.invalidate()

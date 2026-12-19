@@ -57,9 +57,9 @@ public class TouchscreenMouseEventAdapter: MouseEventAdapter {
     }
 
     public func handleMove(deltaX: CGFloat, deltaY: CGFloat) -> Bool {
-        if ActionDispatcher.getDispatchPriority(key: KeyCodeNames.mouseMove) == .DRAGGABLE {
-            // condition meets when draggable button pressed
-            return ActionDispatcher.dispatch(key: KeyCodeNames.mouseMove, valueX: deltaX, valueY: -deltaY)
+        if ActionDispatcher.dispatchDirection(key: KeyCodeNames.mouseMove, valueX: deltaX, valueY: -deltaY,
+                                              overridesOnly: true) {
+            return true
         } else if ActionDispatcher.getDispatchPriority(key: KeyCodeNames.fakeMouse) == .DRAGGABLE {
             // condition meets when mouse pressed and draggable button not pressed
             // fake mouse handler priority:
