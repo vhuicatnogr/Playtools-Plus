@@ -26,6 +26,7 @@ public class ControlMode: Equatable {
     private var mouseAdapter: MouseEventAdapter!
     private var controllerAdapter: ControllerEventAdapter!
     private var keyWindowObserver: NSObjectProtocol?
+    private var leftLayerShortcutDown = false
 
     public func cursorHidden() -> Bool {
         return mouseAdapter?.cursorHidden() ?? false
@@ -114,8 +115,15 @@ public class ControlMode: Equatable {
 
     private func setupMouseButtons() {
         AKInterface.shared!.setupMouseButton(left: true, right: false, { _, pressed in
-            if (self == .cameraRotate || self == .arbitraryClick), InputRuntimeState.acceptsInput,
-               keymap.handleShortcut(key: KeyCodeNames.leftMouseButton, pressed: pressed, isRepeat: false) {
+            if !pressed && self.leftLayerShortcutDown {
+                self.leftLayerShortcutDown = false
+                keymap.handleShortcut(key: KeyCodeNames.leftMouseButton, pressed: false, isRepeat: false)
+                AdvancedInputRuntime.shared.applyLayerCursor()
+                return true
+            }
+            if pressed, self == .cameraRotate, InputRuntimeState.acceptsInput,
+               keymap.handleShortcut(key: KeyCodeNames.leftMouseButton, pressed: true, isRepeat: false) {
+                self.leftLayerShortcutDown = true
                 AdvancedInputRuntime.shared.applyLayerCursor()
                 return true
             }

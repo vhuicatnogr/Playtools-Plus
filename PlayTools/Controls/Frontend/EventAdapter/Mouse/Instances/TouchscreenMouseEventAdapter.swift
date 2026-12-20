@@ -10,7 +10,6 @@ import Foundation
 // Mouse events handler when cursor is free and keyboard mapping is on
 
 public class TouchscreenMouseEventAdapter: MouseEventAdapter {
-    private var mappedLeftButtonDown = false
     private var pointerLeftButtonDown = false
 
     static public func cursorPos() -> CGPoint? {
@@ -78,26 +77,18 @@ public class TouchscreenMouseEventAdapter: MouseEventAdapter {
 
     public func handleLeftButton(pressed: Bool) -> Bool {
         if !pressed {
-            if mappedLeftButtonDown {
-                mappedLeftButtonDown = false
-                _ = ActionDispatcher.dispatch(key: KeyCodeNames.leftMouseButton, pressed: false)
-                return true
-            }
             guard pointerLeftButtonDown else { return false }
             pointerLeftButtonDown = false
             return ActionDispatcher.dispatch(key: KeyCodeNames.fakeMouse, pressed: false)
         }
         // Preserve native window controls and resize edges when the pointer is visible.
         guard let pos = TouchscreenMouseEventAdapter.cursorPos() else { return false }
-        mappedLeftButtonDown = ActionDispatcher.dispatch(key: KeyCodeNames.leftMouseButton, pressed: true)
-        if mappedLeftButtonDown { return true }
         pointerLeftButtonDown = ActionDispatcher.dispatch(key: KeyCodeNames.fakeMouse, valueX: pos.x, valueY: pos.y)
         return pointerLeftButtonDown
     }
 
     public func handleOtherButton(id: Int, pressed: Bool) -> Bool {
-        ActionDispatcher.dispatch(key: EditorMouseEventAdapter.getMouseButtonName(id),
-                                  pressed: pressed)
+        false
     }
 
     public func cursorHidden() -> Bool {

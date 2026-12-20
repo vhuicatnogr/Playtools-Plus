@@ -21,7 +21,7 @@ protocol Action { func invalidate() }
 enum UITouch { enum Phase: Int { case began, moved, ended, cancelled } }
 enum PlayInput { static let touchQueue = DispatchQueue(label: "PlayTools.MacroTests") }
 enum ActionDispatcher {
-    static func register(key: String, handler: @escaping (Bool) -> Void) {}
+    static func register(key: String, isEnabled: @escaping () -> Bool, handler: @escaping (Bool) -> Void) {}
 }
 struct MacroTouchEvent {
     let point: CGPoint

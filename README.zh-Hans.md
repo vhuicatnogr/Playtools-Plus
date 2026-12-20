@@ -39,6 +39,10 @@ PlayTools Plus 基于 [PlayTools](https://github.com/PlayCover/PlayTools)，扩�
 
 框架保留原版 PlayTools 的自定义分辨率、宽高比、缩放比例、显示方向、应用类型、设备类型、Discord 活动、PlayChain 钥匙串和 Introspection Library 等功能。
 
+## 免责声明
+
+使用 PlayTools Plus 的风险由使用者自行承担。请遵守相关游戏或服务的规则。使用本软件可能导致账号受限、暂停或封禁。在适用法律允许的范围内，项目维护者对上述处罚及由此产生的损失不承担责任。项目的担保与责任条款见 [LICENSE](LICENSE)。
+
 ## 安装
 
 ### 安装框架

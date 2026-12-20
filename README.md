@@ -110,6 +110,10 @@ This includes:
 
 ---
 
+## Disclaimer
+
+Use PlayTools Plus at your own risk. Follow the applicable game or service rules. Using this software may result in account restrictions, suspensions, or bans. To the extent permitted by applicable law, the maintainers disclaim responsibility for those penalties and any resulting losses. See [LICENSE](LICENSE) for the project’s warranty and liability terms.
+
 ## Installation
 
 ### Install the framework

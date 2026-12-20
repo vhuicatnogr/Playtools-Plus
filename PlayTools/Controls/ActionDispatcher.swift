@@ -11,7 +11,12 @@ public enum ActionDispatchPriority: Int, CaseIterable {
 /// Mapping registration is locked; all actions execute exclusively on touchQueue.
 public class ActionDispatcher {
     private static var actions: [Action] = []
-    private static var buttonHandlers: [String: [(Bool) -> Void]] = [:]
+    private struct ButtonHandler {
+        let isEnabled: () -> Bool
+        let update: (Bool) -> Void
+    }
+
+    private static var buttonHandlers: [String: [ButtonHandler]] = [:]
     private static var directionHandlers: [Int: [String: (CGFloat, CGFloat) -> Void]] = [:]
     private static let handlerLock = NSRecursiveLock()
     static public var cursorHideNecessary = true
@@ -62,9 +67,13 @@ public class ActionDispatcher {
     }
 
     static public func register(key: String, handler: @escaping (Bool) -> Void) {
+        register(key: key, isEnabled: { true }, handler: handler)
+    }
+
+    static func register(key: String, isEnabled: @escaping () -> Bool, handler: @escaping (Bool) -> Void) {
         handlerLock.lock()
         defer { handlerLock.unlock() }
-        buttonHandlers[key, default: []].append(handler)
+        buttonHandlers[key, default: []].append(ButtonHandler(isEnabled: isEnabled, update: handler))
     }
     static public func register(key: String, handler: @escaping (CGFloat, CGFloat) -> Void,
                                 priority: ActionDispatchPriority = .DEFAULT) {
@@ -105,13 +114,16 @@ public class ActionDispatcher {
     }
     static public func dispatch(key: String, pressed: Bool) -> Bool {
         handlerLock.lock()
-        let handlers = buttonHandlers[key] ?? []
+        let registered = buttonHandlers[key] ?? []
         handlerLock.unlock()
+        let handlers = registered.filter { $0.isEnabled() }
         guard !handlers.isEmpty, InputRuntimeState.acceptsInput else { return false }
         let generation = InputRuntimeState.generation
         PlayInput.touchQueue.async {
             guard generation == InputRuntimeState.generation, InputRuntimeState.acceptsInput else { return }
-            handlers.forEach { $0(pressed) }
+            handlers.forEach { handler in
+                if handler.isEnabled() { handler.update(pressed) }
+            }
         }
         return true
     }

@@ -248,8 +248,7 @@ final class GestureAction: Action {
         if register {
             let key = data.keyCode == KeyCodeNames.defaultCode ? data.keyName :
                 (KeyCodeNames.keyCodes[data.keyCode] ?? data.keyName)
-            ActionDispatcher.register(key: key) { [weak self] pressed in
-                guard !pressed || canStart(key) else { return }
+            ActionDispatcher.register(key: key, isEnabled: { canStart(key) }) { [weak self] pressed in
                 self?.update(pressed: pressed)
             }
         }
