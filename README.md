@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-Hans.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
 
-**[Download PlayTools Plus framework ZIP · Build 59](downloads/PlayTools.framework.zip?raw=true)** · [Installation](#install-the-framework)
+**[Download PlayTools Plus framework ZIP · Build 59](downloads/PlayTools.framework.zip?raw=true)** · [Installation](#install-the-framework) · [Framework archive](#framework-archive)
 
 **An enhanced PlayTools framework for PlayCover.**
 
@@ -329,3 +329,27 @@ Modified and maintained by [@vhuicatnogr](https://github.com/vhuicatnogr).
 This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
 
 See [LICENSE](LICENSE) for the full license text.
+
+## Framework archive
+
+Older framework ZIPs are available below. The main download above is the current published build.
+
+- [Build 59](https://github.com/vhuicatnogr/Playtools-Plus/raw/c7c9f85ce116bc0101bb42b6857b573509480c27/downloads/PlayTools.framework.zip)
+- [Build 56](https://github.com/vhuicatnogr/Playtools-Plus/raw/262d014d76a8fa2109c6b946f67ffb0726095f61/downloads/PlayTools.framework.zip)
+- [Build 53](https://github.com/vhuicatnogr/Playtools-Plus/raw/a8f64b649123096cb22ec00bde7bca5da366f505/downloads/PlayTools.framework.zip)
+- [Build 49](https://github.com/vhuicatnogr/Playtools-Plus/raw/bed6af5800e4186af731df0fc4fa6cd93e41fd8b/downloads/PlayTools.framework.zip)
+- [Build 47](downloads/archive/PlayTools.framework-47.zip?raw=true)
+- [Build 44](https://github.com/vhuicatnogr/Playtools-Plus/raw/862286c5e9520ec43b17ea6d69c4106afe237202/downloads/PlayTools.framework.zip)
+- [Build 41](https://github.com/vhuicatnogr/Playtools-Plus/raw/cb631109b9c7df8ee0daf7f58fa2000712ee3537/downloads/PlayTools.framework.zip)
+- [Build 38](https://github.com/vhuicatnogr/Playtools-Plus/raw/617103896199a01492397457f6c4d540098bfebf/downloads/PlayTools.framework.zip)
+- [Build 35](https://github.com/vhuicatnogr/Playtools-Plus/raw/13422cbc8ec651a7f4db1f7b4a78f52155330f1e/downloads/PlayTools.framework.zip)
+- [Build 30](downloads/archive/PlayTools.framework-30.zip?raw=true)
+- [Build 28](downloads/archive/PlayTools.framework-28.zip?raw=true)
+- [Build 24](downloads/archive/PlayTools.framework-24.zip?raw=true)
+- [Build 22](downloads/archive/PlayTools.framework-22.zip?raw=true)
+- [Build 21](downloads/archive/PlayTools.framework-21.zip?raw=true)
+- [Build 20](downloads/archive/PlayTools.framework-20.zip?raw=true)
+- [Build 19](downloads/archive/PlayTools.framework-19.zip?raw=true)
+- [Build 12](downloads/archive/PlayTools.framework-12.zip?raw=true)
+- [Build 9](downloads/archive/PlayTools.framework-9.zip?raw=true)
+- [Build 7](downloads/archive/PlayTools.framework-7.zip?raw=true)

@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文快速入门](docs/QUICKSTART.zh-Hans.md)
 
-**[下载 PlayTools Plus 框架 ZIP · 构建 59](downloads/PlayTools.framework.zip?raw=true)** · [安装说明](#安装框架)
+**[下载 PlayTools Plus 框架 ZIP · 构建 59](downloads/PlayTools.framework.zip?raw=true)** · [安装说明](#安装框架) · [历史框架](#历史框架)
 
 **适用于 PlayCover 的增强版 PlayTools 框架**
 
@@ -204,3 +204,27 @@ PlayTools Plus 基于 PlayCover 团队开发的[原版 PlayTools](https://github
 ## 许可证
 
 本项目采用 **GNU Affero 通用公共许可证第 3 版（AGPL-3.0）**。完整条款见 [LICENSE](LICENSE)。
+
+## 历史框架
+
+下方提供历史版本的框架 ZIP。当前发布版本请使用上方的主下载链接。
+
+- [构建 59](https://github.com/vhuicatnogr/Playtools-Plus/raw/c7c9f85ce116bc0101bb42b6857b573509480c27/downloads/PlayTools.framework.zip)
+- [构建 56](https://github.com/vhuicatnogr/Playtools-Plus/raw/262d014d76a8fa2109c6b946f67ffb0726095f61/downloads/PlayTools.framework.zip)
+- [构建 53](https://github.com/vhuicatnogr/Playtools-Plus/raw/a8f64b649123096cb22ec00bde7bca5da366f505/downloads/PlayTools.framework.zip)
+- [构建 49](https://github.com/vhuicatnogr/Playtools-Plus/raw/bed6af5800e4186af731df0fc4fa6cd93e41fd8b/downloads/PlayTools.framework.zip)
+- [构建 47](downloads/archive/PlayTools.framework-47.zip?raw=true)
+- [构建 44](https://github.com/vhuicatnogr/Playtools-Plus/raw/862286c5e9520ec43b17ea6d69c4106afe237202/downloads/PlayTools.framework.zip)
+- [构建 41](https://github.com/vhuicatnogr/Playtools-Plus/raw/cb631109b9c7df8ee0daf7f58fa2000712ee3537/downloads/PlayTools.framework.zip)
+- [构建 38](https://github.com/vhuicatnogr/Playtools-Plus/raw/617103896199a01492397457f6c4d540098bfebf/downloads/PlayTools.framework.zip)
+- [构建 35](https://github.com/vhuicatnogr/Playtools-Plus/raw/13422cbc8ec651a7f4db1f7b4a78f52155330f1e/downloads/PlayTools.framework.zip)
+- [构建 30](downloads/archive/PlayTools.framework-30.zip?raw=true)
+- [构建 28](downloads/archive/PlayTools.framework-28.zip?raw=true)
+- [构建 24](downloads/archive/PlayTools.framework-24.zip?raw=true)
+- [构建 22](downloads/archive/PlayTools.framework-22.zip?raw=true)
+- [构建 21](downloads/archive/PlayTools.framework-21.zip?raw=true)
+- [构建 20](downloads/archive/PlayTools.framework-20.zip?raw=true)
+- [构建 19](downloads/archive/PlayTools.framework-19.zip?raw=true)
+- [构建 12](downloads/archive/PlayTools.framework-12.zip?raw=true)
+- [构建 9](downloads/archive/PlayTools.framework-9.zip?raw=true)
+- [构建 7](downloads/archive/PlayTools.framework-7.zip?raw=true)
